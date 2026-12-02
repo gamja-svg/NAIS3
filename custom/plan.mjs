@@ -36,7 +36,7 @@ async function github(path) {
 }
 
 /** 원본 버전과 기존 커스텀 릴리스 목록으로 다음 할 일을 정한다. (순수 함수 — 테스트 가능) */
-export function decide(upstreamTag, releases, hash) {
+export function decide(upstreamTag, releases, hash, minRev = 0) {
   const up = TAG.exec(upstreamTag)
   assert.ok(up, `원본 태그 형식 오류: ${upstreamTag}`)
   const [major, minor, patch] = up.slice(1).map(Number)
@@ -52,6 +52,8 @@ export function decide(upstreamTag, releases, hash) {
     if (builtHash === hash) return { build: false, version: `${major}.${minor}.${mine[0].n}` }
     rev = (mine[0].n % REV_LIMIT) + 1
   }
+  // 저장소를 옮긴 뒤에도 번호가 이어지게 — 전 저장소에서 쓴 번호보다 낮게 내지 않는다
+  rev = Math.max(rev, minRev)
   assert.ok(rev < REV_LIMIT, '같은 원본 버전에서 수정 횟수 한도 초과')
   return { build: true, version: `${major}.${minor}.${patch * REV_LIMIT + rev}` }
 }
@@ -64,7 +66,14 @@ if (mode === 'plan') {
   const upstreamTag = (await github(`/repos/${upstream}/releases/latest`)).tag_name
   const releases = await github(`/repos/${repo}/releases?per_page=100`)
   const hash = await customHash()
-  const result = decide(upstreamTag, releases, hash)
+  // custom/min-version 에 적힌 버전(예: 1.0.33002)이 같은 원본 버전이면 그 번호부터 시작한다
+  const min = TAG.exec('v' + (await readFile(join(here, 'min-version'), 'utf8').catch(() => '')).trim())
+  const up = TAG.exec(upstreamTag)
+  const minRev =
+    min && up && min[1] === up[1] && min[2] === up[2] && Math.floor(+min[3] / REV_LIMIT) === +up[3]
+      ? +min[3] % REV_LIMIT
+      : 0
+  const result = decide(upstreamTag, releases, hash, minRev)
   const lines = [
     `build=${result.build}`,
     `version=${result.version}`,

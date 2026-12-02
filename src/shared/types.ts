@@ -682,6 +682,23 @@ export interface WatchRequestEvent {
   autoGenerate?: boolean
   /** `"action": "sortScenes"` 요청으로 번호순 정렬한 프리셋 */
   sorted?: { presetId: number; preset: string; scenes: number; moved: number }[]
+  /** `"action": "deleteScenes"` 요청으로 `삭제대기` 프리셋에 옮긴 씬 (지우지는 않는다) */
+  removed?: {
+    presetId: number
+    preset: string
+    to: string
+    toPresetId: number
+    scenes: string[]
+    missing: string[]
+  }
+  /** `"action": "renameScenes"` 요청으로 바꾼 씬 이름 — 문제가 있으면 applied가 false이고 아무것도 안 바뀐다 */
+  renamed?: {
+    presetId: number
+    preset: string
+    applied: boolean
+    scenes: { from: string; to: string }[]
+    moved: number
+  }
   /** `"action": "fragments"` 요청의 결과 — 조각 내용 자체는 결과 파일의 fragmentItems에만 담는다 */
   fragments?: FragmentRequestOutcome
 }
@@ -1115,7 +1132,10 @@ export interface IpcInvokeMap {
   /** [custom] 씬별 레퍼런스 끄기·켜기 */
   'custom:sceneReferencesOff': { req: { id: number; off: boolean }; res: void }
   /** [custom] 감시 폴더 자동 생성의 진행·결과를 씬 JSON의 결과 파일에 적는다 */
-  'custom:watchGenerationReport': { req: { file: string; report: WatchGenerationReport }; res: void }
+  'custom:watchGenerationReport': {
+    req: { file: string; report: WatchGenerationReport }
+    res: void
+  }
   /** [custom] 씬별 투명 배경 켜기·끄기 */
   'custom:sceneTransparent': { req: { id: number; on: boolean }; res: void }
   /** [custom] 미생성인 씬이 바뀌기 전 내용 — 바뀐 태그를 노랗게 칠하는 기준 (없으면 null) */

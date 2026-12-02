@@ -35,7 +35,7 @@ import {
   setWatchRequestHandler,
   stopWatchFolder
 } from '../src/main/custom/watch-folder'
-import { createPreset, createScene, listScenes } from '../src/main/scenes/repo'
+import { createPreset, createScene, listPresets, listScenes } from '../src/main/scenes/repo'
 
 // [custom] 대표 세트 받기: 씬마다 대표 이미지 1장, 같은 그림은 건너뛰고 바뀐 그림은 옛 것을 휴지통으로
 const environment = vi.hoisted(() => ({ directory: '' }))
@@ -434,5 +434,74 @@ describe('custom: cover set request files', () => {
     expect((await runWatchRequest(watchDir(), 's.request.json', { trash })).ok).toBe(false)
     request('s.request.json', { action: 'sortScenes' })
     expect((await runWatchRequest(watchDir(), 's.request.json', { trash })).ok).toBe(false)
+  })
+
+  it('moves scenes to the hold preset instead of deleting them', async () => {
+    const preset = createPreset('초하루 D1')
+    const ids = ['001', '002', '003'].map((name) => createScene(preset, name))
+    request('d.request.json', {
+      action: 'deleteScenes',
+      preset: '초하루 D1',
+      scenes: ['002', '009']
+    })
+    const done = await runWatchRequest(watchDir(), 'd.request.json', { trash })
+    expect(done.ok).toBe(false)
+    expect(done.removed).toMatchObject({
+      preset: '초하루 D1',
+      to: '삭제대기',
+      scenes: ['002'],
+      missing: ['009']
+    })
+    expect(listScenes(preset).map((s) => s.name)).toEqual(['001', '003'])
+    const hold = listPresets().find((p) => p.name === '삭제대기')!
+    expect(listScenes(hold.id).map((s) => [s.id, s.name])).toEqual([[ids[1], '초하루 D1 002']])
+
+    request('d.request.json', {
+      action: 'deleteScenes',
+      preset: '삭제대기',
+      scenes: ['초하루 D1 002']
+    })
+    expect((await runWatchRequest(watchDir(), 'd.request.json', { trash })).ok).toBe(false)
+    expect(listScenes(hold.id)).toHaveLength(1)
+    request('d.request.json', { action: 'deleteScenes', preset: '초하루 D1' })
+    expect((await runWatchRequest(watchDir(), 'd.request.json', { trash })).ok).toBe(false)
+  })
+
+  it('renames scenes in one go, or not at all', async () => {
+    const preset = createPreset('번호')
+    const ids = ['001', '003', '004', '메모'].map((name) => createScene(preset, name))
+    request('r.request.json', {
+      action: 'renameScenes',
+      preset: '번호',
+      rename: [
+        { from: '003', to: '002' },
+        { from: '004', to: '003' },
+        { from: '001', to: '004' }
+      ]
+    })
+    const done = await runWatchRequest(watchDir(), 'r.request.json', { trash })
+    expect(done.ok).toBe(true)
+    expect(done.renamed).toMatchObject({ applied: true, moved: 3 })
+    expect(listScenes(preset).map((s) => [s.id, s.name])).toEqual([
+      [ids[1], '002'],
+      [ids[2], '003'],
+      [ids[0], '004'],
+      [ids[3], '메모']
+    ])
+
+    request('r.request.json', {
+      action: 'renameScenes',
+      preset: '번호',
+      rename: [
+        { from: '002', to: '001' },
+        { from: '003', to: '004' },
+        { from: '777', to: '778' }
+      ]
+    })
+    const bad = await runWatchRequest(watchDir(), 'r.request.json', { trash })
+    expect(bad.ok).toBe(false)
+    expect(bad.renamed).toMatchObject({ applied: false, scenes: [] })
+    expect(bad.errors).toHaveLength(2)
+    expect(listScenes(preset).map((s) => s.name)).toEqual(['002', '003', '004', '메모'])
   })
 })

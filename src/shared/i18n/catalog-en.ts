@@ -299,8 +299,15 @@ export const EN = {
     'No default cover set folder. Choose one with Save cover set in the scene list, or put a "to" folder in the request.',
   'ui.customRequestBadJson': 'The request file is not valid JSON',
   'ui.customRequestUnknownAction':
-    'Unknown request ("action" must be "exportTopSet", "autoGenerate", "fragments" or "sortScenes")',
+    'Unknown request ("action" must be "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes" or "renameScenes")',
   'ui.customRequestNoPreset': 'The request names no preset',
+  'ui.customRequestNoScenes': 'The request has no scene list',
+  'ui.customRequestSceneNotFoundValue': '{0}: scene not found',
+  'ui.customRequestSceneAmbiguousValue': '{0}: more than one scene has this name',
+  'ui.customRequestSceneConflictValue': '{0}: the new name collides with another scene',
+  'ui.customRequestHoldPresetValue': 'Scenes in the {0} preset cannot be moved by a request',
+  'ui.customRequestScenesRemovedValue': '{0}: moved {1} scene(s) to the {2} preset',
+  'ui.customRequestScenesRenamedValue': '{0}: renamed {1} scene(s)',
   'ui.customRequestSortedValue': '{0}: scenes sorted by number ({1} moved)',
   'ui.customRequestSortedSameValue': '{0}: scenes are already in number order',
   'ui.customRequestFragmentsBadSet':

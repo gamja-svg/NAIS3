@@ -294,8 +294,15 @@ export const KO = {
     '대표 세트 기본 폴더가 정해져 있지 않습니다. 씬 목록의 대표 세트 받기로 먼저 고르거나 요청에 "to" 폴더를 적어 주세요.',
   'ui.customRequestBadJson': '요청 파일을 읽을 수 없습니다 (JSON 형식이 아님)',
   'ui.customRequestUnknownAction':
-    '알 수 없는 요청입니다 ("action"은 "exportTopSet", "autoGenerate", "fragments", "sortScenes" 중 하나)',
+    '알 수 없는 요청입니다 ("action"은 "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes" 중 하나)',
   'ui.customRequestNoPreset': '요청에 프리셋 이름이 없습니다',
+  'ui.customRequestNoScenes': '요청에 씬 목록이 없습니다',
+  'ui.customRequestSceneNotFoundValue': '{0}: 씬을 찾을 수 없습니다',
+  'ui.customRequestSceneAmbiguousValue': '{0}: 같은 이름의 씬이 여러 개입니다',
+  'ui.customRequestSceneConflictValue': '{0}: 바꾼 뒤 이름이 다른 씬과 겹칩니다',
+  'ui.customRequestHoldPresetValue': '{0} 프리셋의 씬은 요청으로 옮길 수 없습니다',
+  'ui.customRequestScenesRemovedValue': '{0}: 씬 {1}개를 {2} 프리셋으로 옮겼습니다',
+  'ui.customRequestScenesRenamedValue': '{0}: 씬 {1}개의 이름을 바꿨습니다',
   'ui.customRequestSortedValue': '{0}: 씬을 번호순으로 정렬했습니다 ({1}개 자리 바뀜)',
   'ui.customRequestSortedSameValue': '{0}: 씬이 이미 번호순입니다',
   'ui.customRequestFragmentsBadSet':

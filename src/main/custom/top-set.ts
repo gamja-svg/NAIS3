@@ -7,6 +7,7 @@ import { t } from '../i18n'
 import { getMemoryImage, isMemoryPath } from '../images/storage'
 import { getPresetName, listPresets, listScenes, sortPresetScenesByNumber } from '../scenes/repo'
 import { parseFragmentRequest, runFragmentRequest } from './fragment-request'
+import { runSceneRequest } from './scene-request'
 import sharp from '../sharp'
 
 /**
@@ -350,8 +351,20 @@ export async function runWatchRequest(
       })
     }
   }
+  // 씬 치우기·번호 바꾸기 — deleteScenes / renameScenes
+  let sceneRequest = false
+  if (body && typeof body !== 'string' && fragments === null && !sorting) {
+    try {
+      sceneRequest = runSceneRequest(body, event)
+    } catch (e) {
+      sceneRequest = true
+      event.errors.push(e instanceof Error ? e.message : String(e))
+    }
+  }
   const request =
-    raw && autoGenerate === null && fragments === null && !sorting ? parseTopSetRequest(raw) : null
+    raw && autoGenerate === null && fragments === null && !sorting && !sceneRequest
+      ? parseTopSetRequest(raw)
+      : null
   if (typeof request === 'string') event.errors.push(request)
   else if (request) {
     const presets = listPresets()

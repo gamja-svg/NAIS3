@@ -931,6 +931,28 @@ export function bindSceneEvents(): () => void {
         'info'
       )
     }
+    // 요청 파일로 씬을 치우거나 이름을 바꿈 — 프리셋 목록과 씬 목록을 새로 읽는다
+    if (event.removed && event.removed.scenes.length > 0) {
+      const scenes = useScenesStore.getState()
+      void scenes.loadPresets().then(() => scenes.load())
+      toast(
+        t(
+          'ui.customRequestScenesRemovedValue',
+          event.removed.preset,
+          event.removed.scenes.length,
+          event.removed.to
+        ),
+        'success'
+      )
+    }
+    if (event.renamed?.applied) {
+      const scenes = useScenesStore.getState()
+      if (event.renamed.presetId === scenes.activePresetId) void scenes.load()
+      toast(
+        t('ui.customRequestScenesRenamedValue', event.renamed.preset, event.renamed.scenes.length),
+        'success'
+      )
+    }
     // 요청 파일로 씬을 번호순 정렬 — 보고 있는 프리셋이면 목록을 새로 읽는다
     for (const sorted of event.sorted ?? []) {
       const scenes = useScenesStore.getState()

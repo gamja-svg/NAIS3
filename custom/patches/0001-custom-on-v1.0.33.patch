@@ -1710,12 +1710,155 @@ index 0000000000000000000000000000000000000000..ffb7d9c7be3d44c6eb41a2f1f04f68d3
 +    .prepare('UPDATE custom_preset_folders SET folder = ? WHERE folder = ?')
 +    .run(name, from)
 +}
+diff --git a/src/main/custom/scene-request.ts b/src/main/custom/scene-request.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2583cc068dadccbfdcaae6e57d333cfe4834a8ce
+--- /dev/null
++++ b/src/main/custom/scene-request.ts
+@@ -0,0 +1,137 @@
++import { planSceneRenames, renamePlanOk } from '../../shared/custom-scene-request'
++import type { ScenePreset, WatchRequestEvent } from '../../shared/types'
++import { getDb } from '../db'
++import { t } from '../i18n'
++import { createPreset, listPresets, sortPresetScenesByNumber } from '../scenes/repo'
++
++/**
++ * [custom] 요청 파일로 씬 치우기·번호 바꾸기.
++ * - `{ "action": "deleteScenes", "preset": "이름", "scenes": ["003", ...] }`
++ *   씬을 지우지 않고 `삭제대기` 프리셋으로 옮긴다 (이름 앞에 원래 프리셋 이름). 그림도 그대로 따라간다.
++ *   진짜 삭제는 사람이 화면에서 한다.
++ * - `{ "action": "renameScenes", "preset": "이름", "rename": [{ "from": "010", "to": "009" }, ...], "sort": true }`
++ *   씬 이름을 한꺼번에 바꾼다. 하나라도 문제가 있으면 아무것도 바꾸지 않는다. 끝나면 번호순 정렬 (sort: false로 끔).
++ */
++export const HOLD_PRESET = '삭제대기'
++
++type Body = Record<string, unknown>
++const norm = (s: string): string => s.normalize('NFC').trim().toLowerCase()
++const exact = (s: string): string => s.normalize('NFC').trim()
++
++function findPreset(body: Body, errors: string[]): ScenePreset | null {
++  const name = typeof body.preset === 'string' ? body.preset.trim() : ''
++  if (!name) {
++    errors.push(t('ui.customRequestNoPreset'))
++    return null
++  }
++  const presets = listPresets()
++  const preset =
++    presets.find((p) => p.name.trim() === name) ?? presets.find((p) => norm(p.name) === norm(name))
++  if (!preset) errors.push(t('ui.customRequestPresetNotFoundValue', name))
++  return preset ?? null
++}
++
++function sceneRows(presetId: number): { id: number; name: string }[] {
++  return getDb()
++    .prepare('SELECT id, name FROM gen_scenes WHERE preset_id = ? ORDER BY sort_order, id')
++    .all(presetId) as { id: number; name: string }[]
++}
++
++/** 씬 요청이면 처리하고 true (결과와 오류는 event에 적는다) */
++export function runSceneRequest(body: Body, event: WatchRequestEvent): boolean {
++  if (body.action === 'deleteScenes') {
++    removeScenes(body, event)
++    return true
++  }
++  if (body.action === 'renameScenes') {
++    renameScenes(body, event)
++    return true
++  }
++  return false
++}
++
++function removeScenes(body: Body, event: WatchRequestEvent): void {
++  const preset = findPreset(body, event.errors)
++  const names = (Array.isArray(body.scenes) ? body.scenes : [])
++    .filter((n): n is string => typeof n === 'string' && n.trim() !== '')
++    .map(exact)
++  if (names.length === 0) event.errors.push(t('ui.customRequestNoScenes'))
++  if (!preset || names.length === 0) return
++  if (norm(preset.name) === norm(HOLD_PRESET)) {
++    event.errors.push(t('ui.customRequestHoldPresetValue', HOLD_PRESET))
++    return
++  }
++  const rows = sceneRows(preset.id)
++  const moved: { id: number; name: string }[] = []
++  const missing: string[] = []
++  for (const name of new Set(names)) {
++    const found = rows.filter((r) => exact(r.name) === name)
++    if (found.length === 0) missing.push(name)
++    else if (found.length > 1) event.errors.push(t('ui.customRequestSceneAmbiguousValue', name))
++    else moved.push(found[0])
++  }
++  for (const name of missing) event.errors.push(t('ui.customRequestSceneNotFoundValue', name))
++  let holdId = 0
++  if (moved.length > 0) {
++    const db = getDb()
++    holdId =
++      listPresets().find((p) => norm(p.name) === norm(HOLD_PRESET))?.id ?? createPreset(HOLD_PRESET)
++    const max = db
++      .prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM gen_scenes WHERE preset_id = ?')
++      .get(holdId) as { m: number }
++    const move = db.prepare(
++      'UPDATE gen_scenes SET preset_id = ?, name = ?, sort_order = ?, reserve_count = 0, reserve_json = NULL WHERE id = ?'
++    )
++    db.transaction(() =>
++      moved.forEach((scene, i) =>
++        move.run(holdId, `${preset.name} ${scene.name}`, max.m + 1 + i, scene.id)
++      )
++    )()
++  }
++  event.removed = {
++    presetId: preset.id,
++    preset: preset.name,
++    to: HOLD_PRESET,
++    toPresetId: holdId,
++    scenes: moved.map((s) => s.name),
++    missing
++  }
++}
++
++function renameScenes(body: Body, event: WatchRequestEvent): void {
++  const preset = findPreset(body, event.errors)
++  const pairs = (Array.isArray(body.rename) ? body.rename : [])
++    .filter(
++      (p): p is { from: string; to: string } =>
++        !!p &&
++        typeof p === 'object' &&
++        typeof (p as Body).from === 'string' &&
++        typeof (p as Body).to === 'string' &&
++        ((p as Body).from as string).trim() !== '' &&
++        ((p as Body).to as string).trim() !== ''
++    )
++    .map((p) => ({ from: p.from, to: p.to }))
++  if (pairs.length === 0) event.errors.push(t('ui.customRequestNoScenes'))
++  if (!preset || pairs.length === 0) return
++  const plan = planSceneRenames(sceneRows(preset.id), pairs)
++  for (const name of plan.missing) event.errors.push(t('ui.customRequestSceneNotFoundValue', name))
++  for (const name of plan.ambiguous)
++    event.errors.push(t('ui.customRequestSceneAmbiguousValue', name))
++  for (const name of plan.conflicts)
++    event.errors.push(t('ui.customRequestSceneConflictValue', name))
++  const ok = renamePlanOk(plan)
++  let moved = 0
++  if (ok) {
++    const db = getDb()
++    const rename = db.prepare('UPDATE gen_scenes SET name = ? WHERE id = ?')
++    db.transaction(() => plan.changes.forEach((c) => rename.run(c.to, c.id)))()
++    if (body.sort !== false) moved = sortPresetScenesByNumber(preset.id).moved
++  }
++  event.renamed = {
++    presetId: preset.id,
++    preset: preset.name,
++    applied: ok,
++    scenes: ok ? plan.changes.map(({ from, to }) => ({ from, to })) : [],
++    moved
++  }
++}
 diff --git a/src/main/custom/top-set.ts b/src/main/custom/top-set.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..24c95625f75c8a73caab59128c580cd6bb7c49e2
+index 0000000000000000000000000000000000000000..e9723b136a6e948e69190d2b520579129bac889d
 --- /dev/null
 +++ b/src/main/custom/top-set.ts
-@@ -0,0 +1,413 @@
+@@ -0,0 +1,426 @@
 +import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs'
 +import { dirname, extname, isAbsolute, join, resolve } from 'path'
 +import { WATCH_AUTOGEN_KEY } from '../../shared/custom-watch'
@@ -1725,6 +1868,7 @@ index 0000000000000000000000000000000000000000..24c95625f75c8a73caab59128c580cd6
 +import { getMemoryImage, isMemoryPath } from '../images/storage'
 +import { getPresetName, listPresets, listScenes, sortPresetScenesByNumber } from '../scenes/repo'
 +import { parseFragmentRequest, runFragmentRequest } from './fragment-request'
++import { runSceneRequest } from './scene-request'
 +import sharp from '../sharp'
 +
 +/**
@@ -2068,8 +2212,20 @@ index 0000000000000000000000000000000000000000..24c95625f75c8a73caab59128c580cd6
 +      })
 +    }
 +  }
++  // 씬 치우기·번호 바꾸기 — deleteScenes / renameScenes
++  let sceneRequest = false
++  if (body && typeof body !== 'string' && fragments === null && !sorting) {
++    try {
++      sceneRequest = runSceneRequest(body, event)
++    } catch (e) {
++      sceneRequest = true
++      event.errors.push(e instanceof Error ? e.message : String(e))
++    }
++  }
 +  const request =
-+    raw && autoGenerate === null && fragments === null && !sorting ? parseTopSetRequest(raw) : null
++    raw && autoGenerate === null && fragments === null && !sorting && !sceneRequest
++      ? parseTopSetRequest(raw)
++      : null
 +  if (typeof request === 'string') event.errors.push(request)
 +  else if (request) {
 +    const presets = listPresets()
@@ -10633,7 +10789,7 @@ index 0000000000000000000000000000000000000000..586b2083b2781ba53c25c573a80dcbb9
 +  }
 +})
 diff --git a/src/renderer/src/stores/scenes-store.ts b/src/renderer/src/stores/scenes-store.ts
-index 7edbfbb0004cf4774d2461aa35cb9570102797aa..c7ee1f0a20c7edd9684d7997dfcaa3afa9acb310 100644
+index 7edbfbb0004cf4774d2461aa35cb9570102797aa..80f04d016461d2ea47e402c7783d6465847ee1e4 100644
 --- a/src/renderer/src/stores/scenes-store.ts
 +++ b/src/renderer/src/stores/scenes-store.ts
 @@ -1,13 +1,40 @@
@@ -10999,7 +11155,7 @@ index 7edbfbb0004cf4774d2461aa35cb9570102797aa..c7ee1f0a20c7edd9684d7997dfcaa3af
  /**
   * 씬 생성 완료 이벤트 바인딩 (목록 썸네일/개수 + 열린 상세 이미지 갱신).
   * 대량 배치 시 이벤트가 쏟아지므로 디바운스로 DB 부하·리렌더를 줄인다.
-@@ -627,9 +882,89 @@ export function bindSceneEvents(): () => void {
+@@ -627,9 +882,111 @@ export function bindSceneEvents(): () => void {
      // Reservation-only changes must not increment image counts or replace thumbnails.
      void useScenesStore.getState().load()
    })
@@ -11050,6 +11206,28 @@ index 7edbfbb0004cf4774d2461aa35cb9570102797aa..c7ee1f0a20c7edd9684d7997dfcaa3af
 +          event.file
 +        ),
 +        'info'
++      )
++    }
++    // 요청 파일로 씬을 치우거나 이름을 바꿈 — 프리셋 목록과 씬 목록을 새로 읽는다
++    if (event.removed && event.removed.scenes.length > 0) {
++      const scenes = useScenesStore.getState()
++      void scenes.loadPresets().then(() => scenes.load())
++      toast(
++        t(
++          'ui.customRequestScenesRemovedValue',
++          event.removed.preset,
++          event.removed.scenes.length,
++          event.removed.to
++        ),
++        'success'
++      )
++    }
++    if (event.renamed?.applied) {
++      const scenes = useScenesStore.getState()
++      if (event.renamed.presetId === scenes.activePresetId) void scenes.load()
++      toast(
++        t('ui.customRequestScenesRenamedValue', event.renamed.preset, event.renamed.scenes.length),
++        'success'
 +      )
 +    }
 +    // 요청 파일로 씬을 번호순 정렬 — 보고 있는 프리셋이면 목록을 새로 읽는다
@@ -11291,6 +11469,59 @@ index 0000000000000000000000000000000000000000..4d1d71f27c75bdc23668e47696500742
 +    ...ordered.filter((s) => sceneNumberKey(s.name) === null).map((s) => s.id)
 +  ]
 +}
+diff --git a/src/shared/custom-scene-request.ts b/src/shared/custom-scene-request.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c6f7c14942aaf5caaf450b087a4e050869a950c4
+--- /dev/null
++++ b/src/shared/custom-scene-request.ts
+@@ -0,0 +1,47 @@
++/**
++ * [custom] 요청 파일로 씬 이름(에셋 번호)을 한꺼번에 바꾸는 계획.
++ * 서로 맞바꾸기·한 칸씩 밀기도 한 번에 되도록 끝난 뒤의 이름으로 겹침을 본다.
++ * 하나라도 문제가 있으면 아무것도 바꾸지 않는다.
++ */
++export interface SceneRenamePlan {
++  changes: { id: number; from: string; to: string }[]
++  /** 그 이름의 씬이 없음 */
++  missing: string[]
++  /** 그 이름의 씬이 여러 개 (또는 요청에 같은 from이 두 번) */
++  ambiguous: string[]
++  /** 바꾼 뒤 이름이 다른 씬과 겹침 */
++  conflicts: string[]
++}
++
++const key = (name: string): string => name.normalize('NFC').trim()
++
++export function planSceneRenames(
++  scenes: { id: number; name: string }[],
++  pairs: { from: string; to: string }[]
++): SceneRenamePlan {
++  const plan: SceneRenamePlan = { changes: [], missing: [], ambiguous: [], conflicts: [] }
++  const seen = new Set<string>()
++  for (const pair of pairs) {
++    const from = key(pair.from)
++    const to = key(pair.to)
++    const found = scenes.filter((s) => key(s.name) === from)
++    if (seen.has(from) || found.length > 1) plan.ambiguous.push(from)
++    else if (found.length === 0) plan.missing.push(from)
++    else if (to !== from) plan.changes.push({ id: found[0].id, from, to })
++    seen.add(from)
++  }
++  const renamed = new Map(plan.changes.map((c) => [c.id, c.to]))
++  const counts = new Map<string, number>()
++  for (const scene of scenes) {
++    const name = renamed.get(scene.id) ?? key(scene.name)
++    counts.set(name, (counts.get(name) ?? 0) + 1)
++  }
++  for (const change of plan.changes)
++    if ((counts.get(change.to) ?? 0) > 1 && !plan.conflicts.includes(change.to))
++      plan.conflicts.push(change.to)
++  return plan
++}
++
++/** 계획대로 바꿔도 되는지 */
++export const renamePlanOk = (plan: SceneRenamePlan): boolean =>
++  plan.missing.length === 0 && plan.ambiguous.length === 0 && plan.conflicts.length === 0
 diff --git a/src/shared/custom-touch.ts b/src/shared/custom-touch.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..52b352ac0a6e0c2ffc3d2e688800e1f13613a350
@@ -11346,10 +11577,10 @@ index 0000000000000000000000000000000000000000..8f0d7bf64f375a1bd16629489bc5653b
 +  return changed > 0 && changed + pending <= limit
 +}
 diff --git a/src/shared/i18n/catalog-en.ts b/src/shared/i18n/catalog-en.ts
-index d3170a752e386ce3fd15f6de6d70eefe3ccc1529..a2adc11e8d31573d43c44002dcbe3afc74cfdefd 100644
+index d3170a752e386ce3fd15f6de6d70eefe3ccc1529..0103d5041b1d8c0f7d46a991593df540cc99e362 100644
 --- a/src/shared/i18n/catalog-en.ts
 +++ b/src/shared/i18n/catalog-en.ts
-@@ -180,6 +180,241 @@ export const EN = {
+@@ -180,6 +180,248 @@ export const EN = {
    'ui.valueValueImages': '{0}: {1} {1|image|images}',
    'ui.duplicate': 'Duplicate',
    'ui.openFolder': 'Open folder',
@@ -11472,8 +11703,15 @@ index d3170a752e386ce3fd15f6de6d70eefe3ccc1529..a2adc11e8d31573d43c44002dcbe3afc
 +    'No default cover set folder. Choose one with Save cover set in the scene list, or put a "to" folder in the request.',
 +  'ui.customRequestBadJson': 'The request file is not valid JSON',
 +  'ui.customRequestUnknownAction':
-+    'Unknown request ("action" must be "exportTopSet", "autoGenerate", "fragments" or "sortScenes")',
++    'Unknown request ("action" must be "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes" or "renameScenes")',
 +  'ui.customRequestNoPreset': 'The request names no preset',
++  'ui.customRequestNoScenes': 'The request has no scene list',
++  'ui.customRequestSceneNotFoundValue': '{0}: scene not found',
++  'ui.customRequestSceneAmbiguousValue': '{0}: more than one scene has this name',
++  'ui.customRequestSceneConflictValue': '{0}: the new name collides with another scene',
++  'ui.customRequestHoldPresetValue': 'Scenes in the {0} preset cannot be moved by a request',
++  'ui.customRequestScenesRemovedValue': '{0}: moved {1} scene(s) to the {2} preset',
++  'ui.customRequestScenesRenamedValue': '{0}: renamed {1} scene(s)',
 +  'ui.customRequestSortedValue': '{0}: scenes sorted by number ({1} moved)',
 +  'ui.customRequestSortedSameValue': '{0}: scenes are already in number order',
 +  'ui.customRequestFragmentsBadSet':
@@ -11591,7 +11829,7 @@ index d3170a752e386ce3fd15f6de6d70eefe3ccc1529..a2adc11e8d31573d43c44002dcbe3afc
    'ui.queuedForCastValue': 'Queued for cast "{0}"',
    'ui.queuedWithSidebarSettings': 'Queued with sidebar settings',
    'ui.deletedCast': 'Deleted cast',
-@@ -319,6 +554,7 @@ export const EN = {
+@@ -319,6 +561,7 @@ export const EN = {
    'ui.anlasPaidReasonOpusUsage': 'V5 gauge empty or unknown',
    'ui.anlasPaidReasonResolution': 'resolution over 1024²',
    'ui.anlasPaidReasonSteps': 'over 28 steps',
@@ -11600,10 +11838,10 @@ index d3170a752e386ce3fd15f6de6d70eefe3ccc1529..a2adc11e8d31573d43c44002dcbe3afc
    'ui.anlasPaidReasonVibeEncoding': 'new vibe encoding',
    'ui.anlasPaidReasonMultiVibe': '5 or more vibes',
 diff --git a/src/shared/i18n/catalog-ko.ts b/src/shared/i18n/catalog-ko.ts
-index 575b52a72a8eb7df2e568a3f5d9d7560d836826c..150b2ee4c4bbb64eeb2f632b289c88d5a7deaa2f 100644
+index 575b52a72a8eb7df2e568a3f5d9d7560d836826c..f9bfada42189b972eae69ac1ce8da0f74affdda0 100644
 --- a/src/shared/i18n/catalog-ko.ts
 +++ b/src/shared/i18n/catalog-ko.ts
-@@ -178,6 +178,237 @@ export const KO = {
+@@ -178,6 +178,244 @@ export const KO = {
    'ui.valueValueImages': '{0} {1}장',
    'ui.duplicate': '복제',
    'ui.openFolder': '폴더 열기',
@@ -11723,8 +11961,15 @@ index 575b52a72a8eb7df2e568a3f5d9d7560d836826c..150b2ee4c4bbb64eeb2f632b289c88d5
 +    '대표 세트 기본 폴더가 정해져 있지 않습니다. 씬 목록의 대표 세트 받기로 먼저 고르거나 요청에 "to" 폴더를 적어 주세요.',
 +  'ui.customRequestBadJson': '요청 파일을 읽을 수 없습니다 (JSON 형식이 아님)',
 +  'ui.customRequestUnknownAction':
-+    '알 수 없는 요청입니다 ("action"은 "exportTopSet", "autoGenerate", "fragments", "sortScenes" 중 하나)',
++    '알 수 없는 요청입니다 ("action"은 "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes" 중 하나)',
 +  'ui.customRequestNoPreset': '요청에 프리셋 이름이 없습니다',
++  'ui.customRequestNoScenes': '요청에 씬 목록이 없습니다',
++  'ui.customRequestSceneNotFoundValue': '{0}: 씬을 찾을 수 없습니다',
++  'ui.customRequestSceneAmbiguousValue': '{0}: 같은 이름의 씬이 여러 개입니다',
++  'ui.customRequestSceneConflictValue': '{0}: 바꾼 뒤 이름이 다른 씬과 겹칩니다',
++  'ui.customRequestHoldPresetValue': '{0} 프리셋의 씬은 요청으로 옮길 수 없습니다',
++  'ui.customRequestScenesRemovedValue': '{0}: 씬 {1}개를 {2} 프리셋으로 옮겼습니다',
++  'ui.customRequestScenesRenamedValue': '{0}: 씬 {1}개의 이름을 바꿨습니다',
 +  'ui.customRequestSortedValue': '{0}: 씬을 번호순으로 정렬했습니다 ({1}개 자리 바뀜)',
 +  'ui.customRequestSortedSameValue': '{0}: 씬이 이미 번호순입니다',
 +  'ui.customRequestFragmentsBadSet':
@@ -11841,7 +12086,7 @@ index 575b52a72a8eb7df2e568a3f5d9d7560d836826c..150b2ee4c4bbb64eeb2f632b289c88d5
    'ui.queuedForCastValue': '"{0}" 출연 예약',
    'ui.queuedWithSidebarSettings': '사이드바 설정 예약',
    'ui.deletedCast': '삭제된 출연',
-@@ -313,6 +544,7 @@ export const KO = {
+@@ -313,6 +551,7 @@ export const KO = {
    'ui.anlasPaidReasonOpusUsage': 'V5 게이지 소진 또는 확인 실패',
    'ui.anlasPaidReasonResolution': '해상도 1024² 초과',
    'ui.anlasPaidReasonSteps': '스텝 28 초과',
@@ -11850,10 +12095,10 @@ index 575b52a72a8eb7df2e568a3f5d9d7560d836826c..150b2ee4c4bbb64eeb2f632b289c88d5
    'ui.anlasPaidReasonVibeEncoding': '새 바이브 인코딩',
    'ui.anlasPaidReasonMultiVibe': '바이브 5개 이상',
 diff --git a/src/shared/i18n/catalog-zh-CN.ts b/src/shared/i18n/catalog-zh-CN.ts
-index 57078492bd2c9b83f1808a636fb5aad5c1d9a947..bdd5b4738c721631767d611773b0ff9990d289bb 100644
+index 57078492bd2c9b83f1808a636fb5aad5c1d9a947..d81f7c556d72a598cec2ecd9258be09fcb5cffe0 100644
 --- a/src/shared/i18n/catalog-zh-CN.ts
 +++ b/src/shared/i18n/catalog-zh-CN.ts
-@@ -176,6 +176,226 @@ export const ZH_CN = {
+@@ -176,6 +176,233 @@ export const ZH_CN = {
    'ui.valueValueImages': '{0}：{1} 张',
    'ui.duplicate': '复制',
    'ui.openFolder': '打开文件夹',
@@ -11971,8 +12216,15 @@ index 57078492bd2c9b83f1808a636fb5aad5c1d9a947..bdd5b4738c721631767d611773b0ff99
 +    '尚未设置封面集默认文件夹。请先在场景列表中用“保存封面集”选择，或在请求中填写 "to" 文件夹。',
 +  'ui.customRequestBadJson': '请求文件不是有效的 JSON',
 +  'ui.customRequestUnknownAction':
-+    '未知请求（"action" 只能是 "exportTopSet"、"autoGenerate"、"fragments" 或 "sortScenes"）',
++    '未知请求（"action" 只能是 "exportTopSet"、"autoGenerate"、"fragments"、"sortScenes"、"deleteScenes" 或 "renameScenes"）',
 +  'ui.customRequestNoPreset': '请求中没有预设名称',
++  'ui.customRequestNoScenes': '请求中没有场景列表',
++  'ui.customRequestSceneNotFoundValue': '{0}：找不到场景',
++  'ui.customRequestSceneAmbiguousValue': '{0}：有多个同名场景',
++  'ui.customRequestSceneConflictValue': '{0}：新名称与其他场景重复',
++  'ui.customRequestHoldPresetValue': '{0} 预设中的场景不能通过请求移动',
++  'ui.customRequestScenesRemovedValue': '{0}：已将 {1} 个场景移到 {2} 预设',
++  'ui.customRequestScenesRenamedValue': '{0}：已重命名 {1} 个场景',
 +  'ui.customRequestSortedValue': '{0}：已按编号排序场景（移动 {1} 个）',
 +  'ui.customRequestSortedSameValue': '{0}：场景已按编号排列',
 +  'ui.customRequestFragmentsBadSet': '"set" 中请填写 { "name": "片段名称", "content": "内容" }',
@@ -12080,7 +12332,7 @@ index 57078492bd2c9b83f1808a636fb5aad5c1d9a947..bdd5b4738c721631767d611773b0ff99
    'ui.queuedForCastValue': '已按角色组合「{0}」预约',
    'ui.queuedWithSidebarSettings': '已按左侧当前配置预约',
    'ui.deletedCast': '已删除的角色组合',
-@@ -310,6 +530,7 @@ export const ZH_CN = {
+@@ -310,6 +537,7 @@ export const ZH_CN = {
    'ui.anlasPaidReasonOpusUsage': 'V5 额度耗尽或无法确认',
    'ui.anlasPaidReasonResolution': '分辨率超过 1024²',
    'ui.anlasPaidReasonSteps': '步数超过 28',
@@ -12089,7 +12341,7 @@ index 57078492bd2c9b83f1808a636fb5aad5c1d9a947..bdd5b4738c721631767d611773b0ff99
    'ui.anlasPaidReasonVibeEncoding': '新的氛围编码',
    'ui.anlasPaidReasonMultiVibe': '5 组以上氛围',
 diff --git a/src/shared/types.ts b/src/shared/types.ts
-index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..ad72f264e84aeeed7ae2b4c07678e7e4cc268624 100644
+index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..b017dd20c4eb1c3dae29c53abc11ffb9fc804009 100644
 --- a/src/shared/types.ts
 +++ b/src/shared/types.ts
 @@ -135,12 +135,45 @@ export interface QueueItem {
@@ -12188,7 +12440,7 @@ index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..ad72f264e84aeeed7ae2b4c07678e7e4
  }
  
  /** 씬 상세의 생성 이미지 (페이지네이션 단위) */
-@@ -502,7 +564,158 @@ export interface RecoverableBackup {
+@@ -502,7 +564,175 @@ export interface RecoverableBackup {
  }
  
  /** IPC invoke 채널 계약: 채널명 → (요청, 응답) */
@@ -12310,6 +12562,23 @@ index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..ad72f264e84aeeed7ae2b4c07678e7e4
 +  autoGenerate?: boolean
 +  /** `"action": "sortScenes"` 요청으로 번호순 정렬한 프리셋 */
 +  sorted?: { presetId: number; preset: string; scenes: number; moved: number }[]
++  /** `"action": "deleteScenes"` 요청으로 `삭제대기` 프리셋에 옮긴 씬 (지우지는 않는다) */
++  removed?: {
++    presetId: number
++    preset: string
++    to: string
++    toPresetId: number
++    scenes: string[]
++    missing: string[]
++  }
++  /** `"action": "renameScenes"` 요청으로 바꾼 씬 이름 — 문제가 있으면 applied가 false이고 아무것도 안 바뀐다 */
++  renamed?: {
++    presetId: number
++    preset: string
++    applied: boolean
++    scenes: { from: string; to: string }[]
++    moved: number
++  }
 +  /** `"action": "fragments"` 요청의 결과 — 조각 내용 자체는 결과 파일의 fragmentItems에만 담는다 */
 +  fragments?: FragmentRequestOutcome
 +}
@@ -12347,7 +12616,7 @@ index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..ad72f264e84aeeed7ae2b4c07678e7e4
    'db:status': { req: void; res: { version: number; path: string } }
    /** 앱 버전 */
    'app:version': { req: void; res: { version: string } }
-@@ -628,6 +841,24 @@ export interface IpcInvokeMap {
+@@ -628,6 +858,24 @@ export interface IpcInvokeMap {
    'chars:clearThumbnail': { req: { id: number }; res: void }
    'chars:reorder': { req: { order: CharacterOrderEntry[] }; res: void }
    'chars:folderCreate': { req: { name: string }; res: { id: number } }
@@ -12372,7 +12641,7 @@ index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..ad72f264e84aeeed7ae2b4c07678e7e4
    'chars:folderRename': { req: { id: number; name: string }; res: void }
    'chars:folderCollapse': { req: { id: number; collapsed: boolean }; res: void }
    'chars:folderColor': { req: { id: number; color: string | null }; res: void }
-@@ -667,7 +898,8 @@ export interface IpcInvokeMap {
+@@ -667,7 +915,8 @@ export interface IpcInvokeMap {
    /** 파일 탐색기에서 해당 파일 위치 열기 (파일 선택 상태로) */
    'images:showInFolder': { req: { filePath: string }; res: void }
    /** 다른 이름으로 저장 — 파일 저장 다이얼로그로 복사 */
@@ -12382,7 +12651,7 @@ index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..ad72f264e84aeeed7ae2b4c07678e7e4
    /** 편집기(모자이크 등)의 결과 base64 PNG를 곧바로 원하는 위치에 저장 — 적용/저장 단계 없이 바로 내려받기 */
    'images:saveBase64As': { req: { base64: string; defaultName?: string }; res: { saved: boolean } }
    /** 이미지를 클립보드로 복사 */
-@@ -797,6 +1029,9 @@ export interface IpcInvokeMap {
+@@ -797,6 +1046,9 @@ export interface IpcInvokeMap {
    }
    'scenes:duplicate': { req: { id: number }; res: { id: number } }
    'scenes:delete': { req: { id: number }; res: void }
@@ -12392,7 +12661,7 @@ index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..ad72f264e84aeeed7ae2b4c07678e7e4
    'scenes:reorder': { req: { ids: number[] }; res: void }
    /** 예약: 전체 취소(count=0 등 절대값 설정 — 출연 내역도 함께 초기화) */
    'scenes:setReserveAll': { req: { presetId: number; count: number }; res: void }
-@@ -831,14 +1066,67 @@ export interface IpcInvokeMap {
+@@ -831,14 +1083,70 @@ export interface IpcInvokeMap {
    'scenes:openFolder': { req: { sceneId: number }; res: { ok: boolean } }
    /** 씬 JSON 내보내기/불러오기 (파일 다이얼로그, 활성 프리셋 기준) */
    'scenes:exportJson': { req: { presetId: number }; res: { saved: boolean } }
@@ -12447,7 +12716,10 @@ index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..ad72f264e84aeeed7ae2b4c07678e7e4
 +  /** [custom] 씬별 레퍼런스 끄기·켜기 */
 +  'custom:sceneReferencesOff': { req: { id: number; off: boolean }; res: void }
 +  /** [custom] 감시 폴더 자동 생성의 진행·결과를 씬 JSON의 결과 파일에 적는다 */
-+  'custom:watchGenerationReport': { req: { file: string; report: WatchGenerationReport }; res: void }
++  'custom:watchGenerationReport': {
++    req: { file: string; report: WatchGenerationReport }
++    res: void
++  }
 +  /** [custom] 씬별 투명 배경 켜기·끄기 */
 +  'custom:sceneTransparent': { req: { id: number; on: boolean }; res: void }
 +  /** [custom] 미생성인 씬이 바뀌기 전 내용 — 바뀐 태그를 노랗게 칠하는 기준 (없으면 null) */
@@ -12462,7 +12734,7 @@ index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..ad72f264e84aeeed7ae2b4c07678e7e4
    'vibes:list': { req: void; res: { folders: ListFolder[]; items: VibeItem[] } }
    /** 파일 다이얼로그(다중)로 추가 */
    'vibes:add': { req: { folderId: number | null }; res: { count: number } }
-@@ -943,6 +1231,13 @@ export interface IpcEventMap {
+@@ -943,6 +1251,13 @@ export interface IpcEventMap {
      tier?: SubscriptionInfo['tier'] | null
      usage?: OpusUsageStatus
    }
@@ -12476,7 +12748,7 @@ index a900f71b8301f7f6493e7a9bebdb0d19c801f6ff..ad72f264e84aeeed7ae2b4c07678e7e4
    /** 수동 선택 또는 V5 게이지 소진으로 활성 계정이 바뀜 */
    'nai:accountChanged': {
      accountId: string | null
-@@ -959,6 +1254,12 @@ export interface IpcEventMap {
+@@ -959,6 +1274,12 @@ export interface IpcEventMap {
    /** 씬에 새 이미지가 생성됨 (목록/상세 갱신). filePath로 카드 즉시 낙관적 갱신 */
    'scenes:changed': { sceneId: number; filePath: string }
    'scenes:reservationsChanged': Record<string, never>
@@ -16031,6 +16303,55 @@ index 0000000000000000000000000000000000000000..4b24ab7fb74ff7d645cebc3e6b2706af
 +    expect(pending(scene.id)).toBe(false)
 +  })
 +})
+diff --git a/tests/custom-scene-request.test.ts b/tests/custom-scene-request.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..99c418211c07204af9ca5f23b888c452430017e1
+--- /dev/null
++++ b/tests/custom-scene-request.test.ts
+@@ -0,0 +1,43 @@
++import { describe, expect, it } from 'vitest'
++import { planSceneRenames, renamePlanOk } from '../src/shared/custom-scene-request'
++
++// [custom] 요청 파일로 씬 이름 바꾸기: 끝난 뒤 이름으로 겹침을 본다
++
++const scenes = ['001', '002', '003', '메모'].map((name, i) => ({ id: i + 1, name }))
++
++describe('custom: scene rename plan', () => {
++  it('allows swaps and shifts', () => {
++    const plan = planSceneRenames(scenes, [
++      { from: '001', to: '002' },
++      { from: '002', to: '001' },
++      { from: '003', to: ' 010 ' }
++    ])
++    expect(renamePlanOk(plan)).toBe(true)
++    expect(plan.changes).toEqual([
++      { id: 1, from: '001', to: '002' },
++      { id: 2, from: '002', to: '001' },
++      { id: 3, from: '003', to: '010' }
++    ])
++  })
++
++  it('skips a rename to the same name', () => {
++    expect(planSceneRenames(scenes, [{ from: '001', to: '001' }]).changes).toEqual([])
++  })
++
++  it('reports missing, repeated and colliding names', () => {
++    const plan = planSceneRenames(
++      [...scenes, { id: 9, name: '메모' }],
++      [
++        { from: '001', to: '003' },
++        { from: '404', to: '405' },
++        { from: '메모', to: 'x' },
++        { from: '002', to: '020' },
++        { from: '002', to: '021' }
++      ]
++    )
++    expect(renamePlanOk(plan)).toBe(false)
++    expect(plan.missing).toEqual(['404'])
++    expect(plan.ambiguous).toEqual(['메모', '002'])
++    expect(plan.conflicts).toEqual(['003'])
++  })
++})
 diff --git a/tests/custom-scene-review.test.ts b/tests/custom-scene-review.test.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..93059c1ed42fa8de25c2758e7d36d3c2364d1dfd
@@ -16525,10 +16846,10 @@ index 0000000000000000000000000000000000000000..da45529f55df35f0f9fbd5c495af6ce8
 +})
 diff --git a/tests/custom-top-set.integration.ts b/tests/custom-top-set.integration.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..208d3050dc85054e15e80b2f20eba082a2642c10
+index 0000000000000000000000000000000000000000..2cf2ad487d065e03457bda39fc0046a72c4839e1
 --- /dev/null
 +++ b/tests/custom-top-set.integration.ts
-@@ -0,0 +1,438 @@
+@@ -0,0 +1,507 @@
 +import {
 +  existsSync,
 +  mkdirSync,
@@ -16566,7 +16887,7 @@ index 0000000000000000000000000000000000000000..208d3050dc85054e15e80b2f20eba082
 +  setWatchRequestHandler,
 +  stopWatchFolder
 +} from '../src/main/custom/watch-folder'
-+import { createPreset, createScene, listScenes } from '../src/main/scenes/repo'
++import { createPreset, createScene, listPresets, listScenes } from '../src/main/scenes/repo'
 +
 +// [custom] 대표 세트 받기: 씬마다 대표 이미지 1장, 같은 그림은 건너뛰고 바뀐 그림은 옛 것을 휴지통으로
 +const environment = vi.hoisted(() => ({ directory: '' }))
@@ -16965,6 +17286,75 @@ index 0000000000000000000000000000000000000000..208d3050dc85054e15e80b2f20eba082
 +    expect((await runWatchRequest(watchDir(), 's.request.json', { trash })).ok).toBe(false)
 +    request('s.request.json', { action: 'sortScenes' })
 +    expect((await runWatchRequest(watchDir(), 's.request.json', { trash })).ok).toBe(false)
++  })
++
++  it('moves scenes to the hold preset instead of deleting them', async () => {
++    const preset = createPreset('초하루 D1')
++    const ids = ['001', '002', '003'].map((name) => createScene(preset, name))
++    request('d.request.json', {
++      action: 'deleteScenes',
++      preset: '초하루 D1',
++      scenes: ['002', '009']
++    })
++    const done = await runWatchRequest(watchDir(), 'd.request.json', { trash })
++    expect(done.ok).toBe(false)
++    expect(done.removed).toMatchObject({
++      preset: '초하루 D1',
++      to: '삭제대기',
++      scenes: ['002'],
++      missing: ['009']
++    })
++    expect(listScenes(preset).map((s) => s.name)).toEqual(['001', '003'])
++    const hold = listPresets().find((p) => p.name === '삭제대기')!
++    expect(listScenes(hold.id).map((s) => [s.id, s.name])).toEqual([[ids[1], '초하루 D1 002']])
++
++    request('d.request.json', {
++      action: 'deleteScenes',
++      preset: '삭제대기',
++      scenes: ['초하루 D1 002']
++    })
++    expect((await runWatchRequest(watchDir(), 'd.request.json', { trash })).ok).toBe(false)
++    expect(listScenes(hold.id)).toHaveLength(1)
++    request('d.request.json', { action: 'deleteScenes', preset: '초하루 D1' })
++    expect((await runWatchRequest(watchDir(), 'd.request.json', { trash })).ok).toBe(false)
++  })
++
++  it('renames scenes in one go, or not at all', async () => {
++    const preset = createPreset('번호')
++    const ids = ['001', '003', '004', '메모'].map((name) => createScene(preset, name))
++    request('r.request.json', {
++      action: 'renameScenes',
++      preset: '번호',
++      rename: [
++        { from: '003', to: '002' },
++        { from: '004', to: '003' },
++        { from: '001', to: '004' }
++      ]
++    })
++    const done = await runWatchRequest(watchDir(), 'r.request.json', { trash })
++    expect(done.ok).toBe(true)
++    expect(done.renamed).toMatchObject({ applied: true, moved: 3 })
++    expect(listScenes(preset).map((s) => [s.id, s.name])).toEqual([
++      [ids[1], '002'],
++      [ids[2], '003'],
++      [ids[0], '004'],
++      [ids[3], '메모']
++    ])
++
++    request('r.request.json', {
++      action: 'renameScenes',
++      preset: '번호',
++      rename: [
++        { from: '002', to: '001' },
++        { from: '003', to: '004' },
++        { from: '777', to: '778' }
++      ]
++    })
++    const bad = await runWatchRequest(watchDir(), 'r.request.json', { trash })
++    expect(bad.ok).toBe(false)
++    expect(bad.renamed).toMatchObject({ applied: false, scenes: [] })
++    expect(bad.errors).toHaveLength(2)
++    expect(listScenes(preset).map((s) => s.name)).toEqual(['002', '003', '004', '메모'])
 +  })
 +})
 diff --git a/tests/custom-touch.test.ts b/tests/custom-touch.test.ts

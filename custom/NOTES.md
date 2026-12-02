@@ -31,6 +31,8 @@
 - V5 레퍼런스 비용 추정: V5에서 정밀 레퍼런스를 쓰는 생성은 Opus 무료 생성으로 치지 않습니다(NovelAI 2026-11-24 공지 — 원본은 무료로 침). Anlas 가드에 `V5에서 정밀 레퍼런스 사용` 사유로 뜹니다.
 - 감시 폴더 자동 생성: 한 계정이 Anlas 가드에 걸려도 남은 예약을 취소하지 않는다 — 걸린 계정만 10분 쉬고 다른 계정이 이어서 뽑는다 (모든 계정이 걸리면 전처럼 멈춘다). 실패한 씬은 2번까지 다시 예약한다.
 - 씬 JSON 결과 파일: `이름.json` 옆에 `이름.result.json`. 불러오기 결과(`added`·`updated`·`changedScenes`)와 `generation`(`done`, `skipped`, `generated`, `failed`, `scenes[]: {scene, state, reason, tries, image}`). state: queued·generating·generated·failed·blocked·cancelled·unknown. 씬 JSON이 아닌 파일에는 남기지 않는다.
+- 요청 파일 `deleteScenes`: `{"action":"deleteScenes","preset":"이름","scenes":["003",...]}` — 씬을 지우지 않고 `삭제대기` 프리셋으로 옮긴다 (이름 앞에 원래 프리셋 이름, 그림 유지, 예약 취소). 진짜 삭제는 사람이 화면에서. 결과 `removed: {scenes, missing}`.
+- 요청 파일 `renameScenes`: `{"action":"renameScenes","preset":"이름","rename":[{"from":"010","to":"009"},...],"sort":true}` — 씬 이름(에셋 번호)을 한꺼번에 바꾼다. 맞바꾸기·밀기 가능. 없는 이름·같은 이름 여럿·바꾼 뒤 겹침이 하나라도 있으면 아무것도 안 바꾼다 (`renamed.applied: false`). 끝나면 번호순 정렬.
 - 그림을 지우면(씬 상세·히스토리) 씬 카드의 대표 그림과 장수가 새로 고침 없이 바로 바뀝니다.
 - 감시 폴더 요청 파일: 감시 폴더에 `*.request.json`을 넣으면 씬 대신 요청으로 처리하고 옆에 `*.result.json`을 남깁니다. 요청은 두 가지입니다. 대표 세트 받기: `{"action": "exportTopSet", "preset": "프리셋 이름", "to": "C:\\받을\\폴더"}`. `"presets": [...]`로 여럿을 한 번에(그때는 `to` 안에 프리셋 이름 폴더), `to`가 없으면 기본 폴더, 상대 경로는 요청 파일 기준. 불러온 씬 자동 생성 켜기·끄기: `{"action": "autoGenerate", "enabled": true}`(끄기는 `false`). 타이틀바 버튼·설정 스위치가 따라 바뀌고 알림이 뜹니다. `enabled`가 true·false가 아니면 바꾸지 않고 오류로 남깁니다. 같은 요청을 다시 하려면 파일을 다시 저장합니다.
 - Claude 창: 타이틀바 말풍선 버튼으로 오른쪽에 작은 claude.ai 창을 엽니다. 핀 버튼으로 지금 보는 방을 지정하면 창을 열 때마다·집 버튼으로 그 방이 뜹니다. 로그인은 이 창에만 남고(앱·웹 탭과 쿠키 분리), 새 창 링크는 기본 브라우저로 열립니다. 왼쪽 가장자리를 끌어 폭 조절(두 번 누르면 기본 폭), −/+로 글자 크기, 링크 버튼으로 주소 열기(로그인 메일 링크 등).

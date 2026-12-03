@@ -472,6 +472,9 @@ export function CensorStage({
       button: 0
     })
     moveRing(px, py, d?.kind === 'stroke' || (!d && (hover === 'paint' || hover === 'erase')))
+    // 칠하기 도구에서 Alt로 콕 찍기를 할 때 — 붓 고리가 사라지므로 십자 커서를 대신 보인다
+    e.currentTarget instanceof HTMLElement &&
+      (e.currentTarget.style.cursor = !d && hover === 'pick' ? 'crosshair' : '')
     if (!d || d.id !== e.pointerId) return
     if (d.kind === 'pan') {
       fitted.current = false

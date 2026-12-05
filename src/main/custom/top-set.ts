@@ -8,6 +8,7 @@ import { getMemoryImage, isMemoryPath } from '../images/storage'
 import { getPresetName, listPresets, listScenes, sortPresetScenesByNumber } from '../scenes/repo'
 import { parseFragmentRequest, runFragmentRequest } from './fragment-request'
 import { runSceneRequest } from './scene-request'
+import { runCensorRequest } from './censor-request'
 import sharp from '../sharp'
 
 /**
@@ -361,8 +362,23 @@ export async function runWatchRequest(
       event.errors.push(e instanceof Error ? e.message : String(e))
     }
   }
+  // 딸깍 검열 — censorModel / autoCensor
+  let censorRequest = false
+  if (body && typeof body !== 'string' && fragments === null && !sorting && !sceneRequest) {
+    try {
+      censorRequest = await runCensorRequest(body, event, path)
+    } catch (e) {
+      censorRequest = true
+      event.errors.push(e instanceof Error ? e.message : String(e))
+    }
+  }
   const request =
-    raw && autoGenerate === null && fragments === null && !sorting && !sceneRequest
+    raw &&
+    autoGenerate === null &&
+    fragments === null &&
+    !sorting &&
+    !sceneRequest &&
+    !censorRequest
       ? parseTopSetRequest(raw)
       : null
   if (typeof request === 'string') event.errors.push(request)

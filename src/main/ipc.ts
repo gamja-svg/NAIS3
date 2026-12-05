@@ -155,6 +155,18 @@ import {
 } from './custom/top-set'
 import { openCensor, readCensorBase, saveCensor } from './custom/censor'
 import { pickShape, warmSam } from './custom/censor-sam'
+import {
+  autoCensorShapes,
+  cancelAutoCensor,
+  getAutoModelPath,
+  getAutoTagText,
+  isAutoCensorRunning,
+  planAutoCensor,
+  runAutoCensorPreset,
+  setAutoCensorHooks,
+  setAutoModelPath,
+  setAutoTagText
+} from './custom/censor-auto'
 import { getPresetFolders, renamePresetFolder, setPresetFolder } from './custom/preset-folders'
 import {
   getFragmentNegatives,
@@ -789,6 +801,32 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   handle('custom:censorPick', ({ filePath, x, y }) => pickShape(samDeps, filePath, x, y))
   handle('custom:censorWarm', () => warmSam(samDeps))
   handle('custom:censorBase', ({ filePath }) => ({ dataUrl: readCensorBase(filePath) }))
+  // [custom] 딸깍 검열 — 학습한 감지 모델로 칠할 자리를 찾는다 (모델은 관리자 PC의 .onnx, 설치 파일에 없음)
+  setAutoCensorHooks({
+    progress: (progress) => broadcast('custom:censorAutoProgress', progress),
+    painted: (sceneId, filePath) => broadcast('scenes:changed', { sceneId, filePath })
+  })
+  handle('custom:censorAuto', ({ filePath, pad }) => autoCensorShapes(filePath, pad))
+  handle('custom:censorAutoPickModel', async () => {
+    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const result = await showOpenDialog(win, {
+      title: t('ui.customAutoCensorPickModel'),
+      properties: ['openFile'],
+      filters: [{ name: 'ONNX', extensions: ['onnx'] }]
+    })
+    if (result.canceled || result.filePaths.length === 0)
+      return { path: getAutoModelPath(), canceled: true }
+    return { path: await setAutoModelPath(result.filePaths[0]) }
+  })
+  handle('custom:censorAutoConfig', () => ({
+    model: getAutoModelPath(),
+    tags: getAutoTagText(),
+    running: isAutoCensorRunning()
+  }))
+  handle('custom:censorAutoSetTags', ({ tags }) => ({ tags: setAutoTagText(tags) }))
+  handle('custom:censorAutoPlan', ({ presetId }) => planAutoCensor(presetId))
+  handle('custom:censorAutoRun', ({ presetId }) => runAutoCensorPreset(presetId))
+  handle('custom:censorAutoCancel', () => ({ running: cancelAutoCensor() }))
   handle('custom:topSetPickDir', async () => {
     const dir = await pickTopSetDir()
     return dir ? { dir } : { dir: getTopSetDir(), canceled: true }

@@ -652,6 +652,8 @@ export interface CensorOpenResult {
   height: number
   /** 전에 칠해 둔 자리 (한 채널 PNG, base64). 없으면 null */
   maskBase64: string | null
+  /** 전체 딸깍이 칠하고 아직 사람이 확인하지 않은 그림 */
+  auto: boolean
 }
 
 /** [custom] 칠한 그림을 저장한 결과 */
@@ -669,6 +671,69 @@ export interface CensorPickResult {
   shapes: { x: number; y: number; width: number; height: number; png: string }[]
   /** 처음 칠할 후보의 번호 */
   pick: number
+}
+
+/** [custom] 한 장 딸깍 — 칠할 모양들 (콕 찍기와 같은 꼴) */
+export interface CensorAutoResult {
+  /** 모델 파일이 없거나 못 찾음 — 화면이 파일을 고르게 한다 */
+  needModel?: boolean
+  shapes: CensorPickResult['shapes']
+  /** 찾은 부위와 확신도 (확신도 순) */
+  found: { part: string; conf: number }[]
+  /** 이미 흰 자리라 건너뛴 감지 수 */
+  whiteSkipped: number
+}
+
+/** [custom] 전체 딸깍 전에 보여 줄 수 (DB만 보고 센다) */
+export interface AutoCensorPlan {
+  preset: string
+  total: number
+  /** 대상 태그가 있는 씬 — 칠한다 */
+  tagged: number
+  /** 태그가 없는 씬 — 칠하지 않고 의심만 본다 */
+  untagged: number
+  /** 이미 칠한 씬 — 건너뛴다 */
+  already: number
+  /** 대표 이미지가 없는 씬 */
+  noImage: number
+  /** 대상 태그 (쉼표로 나눔) */
+  tags: string
+  /** 모델 파일 경로 (없으면 '') */
+  model: string
+}
+
+/** [custom] 전체 딸깍 진행 */
+export interface AutoCensorProgress {
+  presetId: number
+  preset: string
+  done: number
+  total: number
+  /** 지금 보는 씬 이름 */
+  scene: string
+  /** 끝남 (다 했거나 멈췄거나 실패) */
+  finished?: boolean
+}
+
+/** [custom] 전체 딸깍 결과 */
+export interface AutoCensorSummary {
+  presetId: number
+  preset: string
+  tags: string
+  total: number
+  /** 칠해서 '확인 전 자동칠'로 저장한 씬 */
+  painted: string[]
+  /** 이미 칠해 있어 건너뛴 씬 */
+  already: number
+  /** 태그는 있는데 찾은 곳이 없는 씬 */
+  none: string[]
+  /** 태그가 없어 의심만 본 씬 수 */
+  untagged: number
+  /** 태그가 없는데 칠할 부위가 보이는 씬 (칠하지 않음) */
+  suspects: { scene: string; part: string; conf: number }[]
+  failed: { scene: string; reason: string }[]
+  noImage: number
+  /** 중간에 멈춤 */
+  canceled: boolean
 }
 
 /** [custom] 감시 폴더의 요청 파일(*.request.json) 하나를 처리한 결과 */
@@ -699,6 +764,10 @@ export interface WatchRequestEvent {
     scenes: { from: string; to: string }[]
     moved: number
   }
+  /** `"action": "censorModel"` 요청으로 바꾼 딸깍 모델 파일 */
+  censorModel?: string
+  /** `"action": "autoCensor"` 요청으로 돌린 전체 딸깍 결과 */
+  autoCensor?: AutoCensorSummary
   /** `"action": "fragments"` 요청의 결과 — 조각 내용 자체는 결과 파일의 fragmentItems에만 담는다 */
   fragments?: FragmentRequestOutcome
 }
@@ -733,6 +802,20 @@ export interface IpcInvokeMap {
   'custom:presetFolderRename': { req: { from: string; to: string }; res: void }
   /** [custom] 바탕 그림의 픽셀을 읽을 수 있게 data: 주소로 (색 맞춤 붓) */
   'custom:censorBase': { req: { filePath: string }; res: { dataUrl: string } }
+  /** [custom] 한 장 딸깍 — 원본에서 칠할 모양을 찾는다 */
+  'custom:censorAuto': { req: { filePath: string; pad?: number }; res: CensorAutoResult }
+  /** [custom] 딸깍 모델 파일 고르기 (.onnx) — 고르지 않으면 canceled */
+  'custom:censorAutoPickModel': { req: void; res: { path: string; canceled?: boolean } }
+  /** [custom] 딸깍 설정 읽기 */
+  'custom:censorAutoConfig': { req: void; res: { model: string; tags: string; running: boolean } }
+  /** [custom] 전체 딸깍 대상 태그 바꾸기 (쉼표로 여러 개) — 정리한 값을 돌려준다 */
+  'custom:censorAutoSetTags': { req: { tags: string }; res: { tags: string } }
+  /** [custom] 전체 딸깍 전에 셀 수 */
+  'custom:censorAutoPlan': { req: { presetId: number }; res: AutoCensorPlan }
+  /** [custom] 전체 딸깍 — 프리셋의 대표 이미지들을 칠한다 (진행은 custom:censorAutoProgress) */
+  'custom:censorAutoRun': { req: { presetId: number }; res: AutoCensorSummary }
+  /** [custom] 전체 딸깍 멈추기 */
+  'custom:censorAutoCancel': { req: void; res: { running: boolean } }
   'db:status': { req: void; res: { version: number; path: string } }
   /** 앱 버전 */
   'app:version': { req: void; res: { version: string } }
@@ -1278,6 +1361,8 @@ export interface IpcEventMap {
   'custom:watchImported': WatchFolderEvent
   /** [custom] 모양 따기 모델을 받는 정도 (0~100, 100 = 준비됨) */
   'custom:censorModel': { percent: number }
+  /** [custom] 전체 딸깍 진행 (요청 파일로 돌릴 때도 온다) */
+  'custom:censorAutoProgress': AutoCensorProgress
   /** [custom] 감시 폴더가 요청 파일 하나를 처리함 (대표 세트 받기 등) */
   'custom:watchRequestDone': WatchRequestEvent
   /** 단축키로 앱 화면 배율이 바뀜 */

@@ -11,10 +11,18 @@ import {
   Plus,
   Shrink,
   Undo2,
+  WandSparkles,
   ZoomIn,
   ZoomOut
 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  AUTO_PAD_DEFAULT,
+  AUTO_PAD_KEY,
+  AUTO_PAD_MAX,
+  AUTO_PAD_MIN,
+  stepPad
+} from '@shared/custom-censor-auto'
 import type { CensorPickResult } from '@shared/types'
 import { imageUrl } from '../lib/constants'
 import {
@@ -44,6 +52,7 @@ import { toast } from '../stores/toast-store'
 
 const BRUSH_SETTING = intSetting(BRUSH_MIN, BRUSH_MAX)
 const TOLERANCE_SETTING = intSetting(TOLERANCE_MIN, TOLERANCE_MAX)
+const PAD_SETTING = intSetting(AUTO_PAD_MIN, AUTO_PAD_MAX)
 /** 마지막으로 고친 뒤 이만큼 손을 떼면 저장한다 */
 const SAVE_DELAY_MS = 1200
 const UNDO_MAX = 12
@@ -79,6 +88,8 @@ function canvasPngBase64(canvas: HTMLCanvasElement): string {
  * Space·가운데 버튼으로 끌기 = 이동, Ctrl+Z = 되돌리기. `색 맞춤`을 켜면 붓이 처음 닿은 자리와 비슷한 색만 칠한다(지운다). 키 없이 쓰는 화면용으로 아래에 같은 도구 버튼이 있다.
  * 원본 그림 위에 칠 레이어(흰색 + 알파)를 겹쳐 보여 주고, 손을 떼면 잠시 뒤 알아서 저장한다 —
  * 원본은 그대로 두고 칠한 그림이 씬의 새 대표 이미지가 된다 (main/custom/censor.ts).
+ * `딸깍`(D) = 학습한 감지 모델이 찾은 자리를 한 번에 칠한다 (되돌리기 한 번). 전체 딸깍이 칠한 그림은
+ * '자동칠 · 확인 전'으로 열리고, 고치거나 `확인`을 누르면 표시가 빠진다 (main/custom/censor-auto.ts).
  */
 export function CensorStage({
   filePath
@@ -148,7 +159,11 @@ export function CensorStage({
       alive = false
     }
   }, [smart, basePath])
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<false | 'pick' | 'auto'>(false)
+  // 딸깍 칠 여유(px) — 찾은 자리를 이만큼 넓혀 칠한다 (전체 딸깍도 같은 값을 쓴다)
+  const [pad, setPad] = useStoredSetting(AUTO_PAD_KEY, AUTO_PAD_DEFAULT, PAD_SETTING)
+  // 전체 딸깍이 칠하고 아직 확인하지 않은 그림
+  const [autoPending, setAutoPending] = useState(false)
   const [undoCount, setUndoCount] = useState(0)
   const undo = useRef<ImageData[]>([])
   const [lastPick, setLastPick] = useState<{
@@ -194,6 +209,8 @@ export function CensorStage({
         })
         s.opened = saved.filePath
         useCensorStore.getState().bump(saved.filePath)
+        // 사람이 보고 저장했다 — 자동칠 표시가 빠진다
+        if (sessionRef.current === s) setAutoPending(false)
         setSaveState((now) => (now === 'saving' ? 'saved' : now))
       })
       .catch((error: unknown) => {
@@ -236,6 +253,7 @@ export function CensorStage({
         undo.current = []
         setUndoCount(0)
         setLastPick(null)
+        setAutoPending(opened.auto)
         dirty.current = false
         setSaveState('idle')
       } catch (error) {
@@ -323,7 +341,7 @@ export function CensorStage({
   const pick = async (x: number, y: number): Promise<void> => {
     const s = sessionRef.current
     if (!s || busy || x < 0 || y < 0 || x >= s.width || y >= s.height) return
-    setBusy(true)
+    setBusy('pick')
     try {
       const result = await window.nais.invoke('custom:censorPick', {
         filePath: s.basePath,
@@ -347,6 +365,47 @@ export function CensorStage({
       setBusy(false)
     }
   }
+  // ── 딸깍 ─────────────────────────────────────────────────
+  /** 원본에서 칠할 자리를 모두 찾아 한 번에 칠한다 (되돌리기 한 번). 모델 파일이 없으면 먼저 고르게 한다 */
+  const autoPaint = async (): Promise<void> => {
+    const s = sessionRef.current
+    if (!s || busy) return
+    setBusy('auto')
+    try {
+      let result = await window.nais.invoke('custom:censorAuto', { filePath: s.basePath, pad })
+      if (result.needModel) {
+        const picked = await window.nais.invoke('custom:censorAutoPickModel', undefined)
+        if (picked.canceled) return
+        toast(
+          t('ui.customCensorAutoModelSetValue', picked.path.split(/[\\/]/).pop() ?? ''),
+          'success'
+        )
+        result = await window.nais.invoke('custom:censorAuto', { filePath: s.basePath, pad })
+      }
+      if (sessionRef.current !== s) return
+      if (result.shapes.length === 0) {
+        toast(t('ui.customCensorAutoNone'), 'info')
+        return
+      }
+      const before = snapshot()
+      if (!before) return
+      pushUndo(before)
+      for (const shape of result.shapes) await drawShape(shape)
+      setLastPick(null)
+      touch()
+      toast(t('ui.customCensorAutoDoneValue', result.shapes.length), 'success')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  /** 자동칠을 봤다 — 그대로 다시 저장해 표시를 뺀다 */
+  const confirmAuto = (): void => {
+    dirty.current = true
+    void save()
+  }
+
   /** 방금 찍은 자리를 더 작은/큰 모양으로 바꾼다 */
   const resizePick = async (step: number): Promise<void> => {
     if (!lastPick) return
@@ -541,7 +600,15 @@ export function CensorStage({
       }
       if (!down) return
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') undoOnce()
-      else if (e.key === '[' || e.key === ']') {
+      // D = 딸깍 (한글 자판에서는 ㅇ)
+      else if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.code === 'KeyD' || e.key.toLowerCase() === 'd' || e.key === 'ㅇ')
+      ) {
+        if (!e.repeat) void autoPaint()
+      } else if (e.key === '[' || e.key === ']') {
         const next = stepBrush(brushRef.current, e.key === ']')
         brushRef.current = next
         setBrush(next)
@@ -594,6 +661,8 @@ export function CensorStage({
   ]
   const stepButton =
     'grid h-7 w-6 shrink-0 place-items-center rounded-lg transition hover:bg-white/15 disabled:pointer-events-none disabled:opacity-30'
+  // 칠 여유 칸은 숫자 옆에 px까지 보이게 버튼을 조금 좁힌다
+  const padButton = stepButton.replace('w-6', 'w-5')
   const status =
     modelPercent !== null
       ? t('ui.customCensorModelValue', modelPercent)
@@ -653,9 +722,30 @@ export function CensorStage({
           aria-hidden
           className="pointer-events-none absolute left-0 top-0 hidden rounded-full border border-white shadow-[0_0_0_1px_rgba(0,0,0,0.7)]"
         />
+      </div>
+
+      {/* 위쪽 가운데 — 자동칠 확인 전 표시와 찾는 중 표시 */}
+      <div className="pointer-events-none absolute left-1/2 top-3 flex -translate-x-1/2 flex-col items-center gap-1.5">
+        {autoPending && (
+          <div
+            className="pointer-events-auto flex items-center gap-2 rounded-full bg-hue-amber/90 py-1 pl-3 pr-1 text-[12px] font-medium text-black shadow-lg"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {t('ui.customCensorAutoPending')}
+            <button
+              type="button"
+              className="rounded-full bg-black/80 px-2.5 py-0.5 text-[12px] font-semibold text-white transition hover:bg-black"
+              title={t('ui.customCensorAutoConfirmHint')}
+              onClick={confirmAuto}
+            >
+              {t('ui.customCensorAutoConfirm')}
+            </button>
+          </div>
+        )}
         {busy && (
-          <div className="pointer-events-none absolute left-1/2 top-4 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 px-3 py-1.5 text-[12px]">
-            <Loader2 size={14} className="animate-spin" /> {t('ui.customCensorPicking')}
+          <div className="flex items-center gap-2 rounded-full bg-black/70 px-3 py-1.5 text-[12px]">
+            <Loader2 size={14} className="animate-spin" />{' '}
+            {t(busy === 'auto' ? 'ui.customCensorAutoBusy' : 'ui.customCensorPicking')}
           </div>
         )}
       </div>
@@ -678,6 +768,44 @@ export function CensorStage({
             {item.icon}
           </RailButton>
         ))}
+        {/* 딸깍 — 도구가 아니라 한 번 누르는 버튼. 아래는 칠 여유 */}
+        <RailButton
+          label={t('ui.customCensorAuto')}
+          hint={t('ui.customCensorAutoHint')}
+          disabled={!session || busy !== false}
+          onClick={() => void autoPaint()}
+        >
+          {busy === 'auto' ? (
+            <Loader2 size={22} className="animate-spin" />
+          ) : (
+            <WandSparkles size={22} />
+          )}
+        </RailButton>
+        <div className="flex items-center justify-between rounded-lg bg-black/60 text-white/90">
+          <button
+            type="button"
+            className={padButton}
+            aria-label={t('ui.customCensorPadSmaller')}
+            title={t('ui.customCensorPadHint')}
+            disabled={pad <= AUTO_PAD_MIN}
+            onClick={() => setPad(stepPad(pad, false))}
+          >
+            <Minus size={14} />
+          </button>
+          <span className="font-mono text-[11px]" title={t('ui.customCensorPadHint')}>
+            {t('ui.customCensorPadValue', pad)}
+          </span>
+          <button
+            type="button"
+            className={padButton}
+            aria-label={t('ui.customCensorPadBigger')}
+            title={t('ui.customCensorPadHint')}
+            disabled={pad >= AUTO_PAD_MAX}
+            onClick={() => setPad(stepPad(pad, true))}
+          >
+            <Plus size={14} />
+          </button>
+        </div>
         {/* 붓 크기·저장 상태 — 그림을 가리지 않게 칠하기 버튼 줄에 둔다 */}
         <span
           className="rounded-lg bg-black/60 py-1 text-center font-mono text-[12px] text-white/90"

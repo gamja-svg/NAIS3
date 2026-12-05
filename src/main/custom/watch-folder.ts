@@ -161,6 +161,8 @@ interface Found {
   signature: string
   /** 수정 시각과 만든 시각 중 늦은 쪽 — 복사해 넣은 파일은 수정 시각이 옛날 그대로라 만든 시각도 본다 */
   touched: number
+  /** 수정 시각 — 쌓인 파일을 쓴 순서대로 불러올 때 쓴다 */
+  mtime: number
 }
 
 function listJson(dir: string): Found[] {
@@ -186,7 +188,8 @@ function listJson(dir: string): Found[] {
           out.push({
             file: child,
             signature: `${st.size}:${Math.round(st.mtimeMs)}`,
-            touched: Math.max(st.mtimeMs, st.birthtimeMs || 0)
+            touched: Math.max(st.mtimeMs, st.birthtimeMs || 0),
+            mtime: st.mtimeMs
           })
         } catch {
           // 방금 지워진 파일
@@ -195,7 +198,11 @@ function listJson(dir: string): Found[] {
     }
   }
   walk('', 0)
-  return out.sort((a, b) => a.file.localeCompare(b.file))
+  // 여러 파일이 쌓였다가 한꺼번에 들어와도 쓴 순서대로 — 이름순이면 v10이 v9보다 먼저 들어가
+  // 옛 v9가 나중에 덮어쓴다. 같은 시각이면 숫자를 크기로 비교한 이름순(v9 → v10)
+  return out.sort(
+    (a, b) => a.mtime - b.mtime || a.file.localeCompare(b.file, undefined, { numeric: true })
+  )
 }
 
 /** 파일별 직전 확인 값 — 크기·수정 시각이 두 번 연속 같아야(다 써진 뒤) 처리한다 */

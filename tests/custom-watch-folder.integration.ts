@@ -197,6 +197,35 @@ describe('custom: watch folder', () => {
     expect(existsSync(join(watchDir, '../out.result.json'))).toBe(false)
   })
 
+  it('imports piled-up files in the order they were written, so an old v9 never overwrites v10', () => {
+    const preset = createPreset('순서')
+    const scene = createScene(preset, '001')
+    // v10을 나중에 썼다 — 이름순이면 v10이 v9보다 먼저라 v9가 덮어쓴다
+    drop('set_v9.json', { preset: '순서', scenes: [{ name: '001', prompt: 'nine' }] })
+    drop('set_v10.json', { preset: '순서', scenes: [{ name: '001', prompt: 'ten' }] })
+    expect(settle().map((e) => e.file)).toEqual(['set_v9.json', 'set_v10.json'])
+    expect(getScene(scene)?.prompt).toBe('ten')
+  })
+
+  it('breaks a tie in write time by number-aware name order', () => {
+    const preset = createPreset('같은 시각')
+    const scene = createScene(preset, '001')
+    for (const [name, prompt] of [
+      ['t_v10.json', 'ten'],
+      ['t_v9.json', 'nine']
+    ]) {
+      const path = join(watchDir, name)
+      writeFileSync(
+        path,
+        JSON.stringify({ preset: '같은 시각', scenes: [{ name: '001', prompt }] })
+      )
+      const at = new Date(SINCE + 30_000)
+      utimesSync(path, at, at)
+    }
+    expect(settle().map((e) => e.file)).toEqual(['t_v9.json', 't_v10.json'])
+    expect(getScene(scene)?.prompt).toBe('ten')
+  })
+
   it('puts new scenes at their number instead of the end', () => {
     const preset = createPreset('번호 자리')
     for (const name of ['001', '003', '메모용', '005']) createScene(preset, name)
@@ -284,9 +313,10 @@ describe('custom: watch folder', () => {
     drop('broken.json', '{ not json')
     drop('empty.json', { preset: 'D1', scenes: [] })
     drop('settings.json', { theme: 'dark' })
+    // 쓴 순서대로 처리한다
     expect(settle().map((e) => [e.file, e.ok, e.reason])).toEqual([
-      ['broken.json', false, 'unrecognized'],
       ['D1_N1.json', false, 'ambiguousPreset'],
+      ['broken.json', false, 'unrecognized'],
       ['empty.json', false, 'empty'],
       ['settings.json', false, 'unrecognized']
     ])

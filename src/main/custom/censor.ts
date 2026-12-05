@@ -15,18 +15,32 @@ import sharp from '../sharp'
  * - 그 그림을 다시 고치면 새 파일을 또 만들지 않고 그 파일만 다시 쓴다. 지우개가 원본을 되살릴 수 있게
  *   원본 경로와 칠한 자리(마스크)를 custom_censor에 남긴다.
  * - 흰칠은 RGB만 바꾼다. 알파(NAI 숨김 메타데이터)와 PNG 글자 청크(프롬프트)는 그대로 옮긴다.
+ * - 전체 딸깍이 칠한 그림은 사람이 확인하기 전까지 `auto = 1`이고, WebP면 EXIF ImageDescription에
+ *   `nais3-auto-censor`를 남긴다 (검열 학습이 확인 안 된 그림을 정답으로 배우지 않게). 사람이 고치거나
+ *   `확인`을 누르면 표시 없이 다시 쓴다.
  */
 
+/** 확인 전 자동칠 표시 — 학습 쪽 collect.py가 이 값이 있는 그림을 뺀다 */
+export const AUTO_CENSOR_MARK = 'nais3-auto-censor'
+
+let schemaFor: unknown = null
 function censorDb(): ReturnType<typeof getDb> {
   const db = getDb()
+  if (schemaFor === db) return db
   db.exec(`
     CREATE TABLE IF NOT EXISTS custom_censor (
       image_id INTEGER PRIMARY KEY,
       file_path TEXT NOT NULL,
       source_path TEXT NOT NULL,
-      mask BLOB NOT NULL
+      mask BLOB NOT NULL,
+      auto INTEGER NOT NULL DEFAULT 0
     )
   `)
+  // 딸깍 전에 만든 표 — 자동칠 표시 칸을 더한다
+  const columns = db.prepare('PRAGMA table_info(custom_censor)').all() as { name: string }[]
+  if (!columns.some((c) => c.name === 'auto'))
+    db.exec('ALTER TABLE custom_censor ADD COLUMN auto INTEGER NOT NULL DEFAULT 0')
+  schemaFor = db
   return db
 }
 
@@ -46,6 +60,7 @@ interface CensorRow {
   file_path: string
   source_path: string
   mask: Buffer
+  auto: number
 }
 
 function imageByPath(filePath: string): ImageRow | undefined {
@@ -76,12 +91,26 @@ export async function openCensor(filePath: string): Promise<CensorOpenResult> {
   // 원본이 옮겨졌거나 지워졌으면 칠한 그림을 바탕으로 쓴다 (그때는 지우개로 되살릴 수 없다)
   const basePath = saved && existsSync(saved.source_path) ? saved.source_path : filePath
   const meta = await sharp(basePath).metadata()
+  const reopened = !!saved && basePath !== filePath
   return {
     basePath,
     width: meta.width ?? 0,
     height: meta.height ?? 0,
-    maskBase64: saved && basePath !== filePath ? saved.mask.toString('base64') : null
+    maskBase64: reopened ? saved.mask.toString('base64') : null,
+    auto: reopened && saved.auto === 1
   }
+}
+
+/** 그림의 검열 상태 — 사람이 칠한 그림, 확인 전 자동칠, 칠하지 않은 그림(null) */
+export function censorStateOf(filePath: string): 'manual' | 'auto' | null {
+  const row = imageByPath(filePath)
+  const saved = row ? censorOf(row) : undefined
+  return saved ? (saved.auto === 1 ? 'auto' : 'manual') : null
+}
+
+/** 그림을 뽑을 때 보낸 요청 (태그를 볼 때 쓴다) */
+export function imagePayloadOf(filePath: string): string | null {
+  return imageByPath(filePath)?.payload_json ?? null
 }
 
 /** 바탕 그림을 data: 주소로 — 화면이 픽셀을 읽을 수 있게 (그림 폴더 안의 파일만) */
@@ -142,14 +171,26 @@ export async function paintWhite(
   maskPng: Buffer,
   format: 'png' | 'webp'
 ): Promise<{ image: Buffer; mask: Buffer; painted: boolean }> {
-  const { data, info } = await sharp(base).raw().toBuffer({ resolveWithObject: true })
-  const { width, height, channels } = info
+  const meta = await sharp(base).metadata()
   const alpha = await sharp(maskPng)
     .ensureAlpha()
     .extractChannel(3)
-    .resize(width, height, { fit: 'fill' })
+    .resize(meta.width, meta.height, { fit: 'fill' })
     .raw()
     .toBuffer()
+  return paintAlpha(base, alpha, format, false)
+}
+
+/** 칠한 정도(0~255) 한 채널로 흰칠한다. mark = 확인 전 자동칠 표시를 남김 (WebP만) */
+async function paintAlpha(
+  base: Buffer,
+  alpha: Buffer,
+  format: 'png' | 'webp',
+  mark: boolean
+): Promise<{ image: Buffer; mask: Buffer; painted: boolean }> {
+  const { data, info } = await sharp(base).raw().toBuffer({ resolveWithObject: true })
+  const { width, height, channels } = info
+  if (alpha.length !== width * height) throw new Error(t('ui.customCensorNoImage'))
   const color = Math.min(channels, 3)
   let painted = false
   for (let p = 0, i = 0; p < alpha.length; p++, i += channels) {
@@ -160,9 +201,12 @@ export async function paintWhite(
       data[i + c] = a === 255 ? 255 : Math.round(data[i + c] + ((255 - data[i + c]) * a) / 255)
   }
   const raw = sharp(data, { raw: { width, height, channels } })
+  const webp = raw.webp({ lossless: true })
   const image =
     format === 'webp'
-      ? await raw.webp({ lossless: true }).toBuffer()
+      ? await (
+          mark ? webp.withExif({ IFD0: { ImageDescription: AUTO_CENSOR_MARK } }) : webp
+        ).toBuffer()
       : copyPngMeta(base, await raw.png().toBuffer())
   // 다시 열 때 쓸 마스크 — 한 채널 PNG로 작게
   const mask = await sharp(alpha, { raw: { width, height, channels: 1 } })
@@ -211,12 +255,43 @@ async function saveCensorNow(filePath: string, maskPng: Buffer): Promise<CensorS
       await thumbnailOf(result.image),
       row.id
     )
-    db.prepare('UPDATE custom_censor SET mask = ? WHERE image_id = ?').run(result.mask, row.id)
+    // 사람이 보고 저장했다 — 자동칠 표시는 위에서 다시 쓰면서 빠졌다
+    db.prepare('UPDATE custom_censor SET mask = ?, auto = 0 WHERE image_id = ?').run(
+      result.mask,
+      row.id
+    )
     return { filePath: row.file_path, sceneId: row.scene_id, created: false }
   }
 
   const result = await paintWhite(readFileSync(row.file_path), maskPng, format)
-  // 아무것도 칠하지 않았으면 새 그림을 만들지 않는다
+  return saveCopy(row, result, format, false)
+}
+
+/**
+ * 전체 딸깍 — 칠하지 않은 그림에 칠한 자리(알파, 그림과 같은 크기)를 칠해 새 그림으로 저장하고
+ * 확인 전 자동칠로 표시한다. 이미 칠한 그림은 건드리지 않는다.
+ */
+export function saveCensorAuto(filePath: string, alpha: Uint8Array): Promise<CensorSaveResult> {
+  const run = chain.then(async () => {
+    const row = imageByPath(filePath)
+    if (!row) throw new Error(t('ui.customCensorNoImage'))
+    if (censorOf(row)) return { filePath: row.file_path, sceneId: row.scene_id, created: false }
+    const format = extname(row.file_path).toLowerCase() === '.webp' ? 'webp' : 'png'
+    const result = await paintAlpha(readFileSync(row.file_path), Buffer.from(alpha), format, true)
+    return saveCopy(row, result, format, true)
+  })
+  chain = run.catch(() => undefined)
+  return run
+}
+
+/** 칠한 그림을 원본 옆에 새 그림으로 저장한다 — 아무것도 칠하지 않았으면 만들지 않는다 */
+async function saveCopy(
+  row: ImageRow,
+  result: { image: Buffer; mask: Buffer; painted: boolean },
+  format: 'png' | 'webp',
+  auto: boolean
+): Promise<CensorSaveResult> {
+  const db = censorDb()
   if (!result.painted) return { filePath: row.file_path, sceneId: row.scene_id, created: false }
   const scene = row.scene_id != null ? getScene(row.scene_id) : null
   const copy = await saveGeneratedImage({
@@ -240,9 +315,9 @@ async function saveCensorNow(filePath: string, maskPng: Buffer): Promise<CensorS
       copy.id
     )
     db.prepare(
-      `INSERT OR REPLACE INTO custom_censor (image_id, file_path, source_path, mask)
-       VALUES (?, ?, ?, ?)`
-    ).run(copy.id, copy.filePath, row.file_path, result.mask)
+      `INSERT OR REPLACE INTO custom_censor (image_id, file_path, source_path, mask, auto)
+       VALUES (?, ?, ?, ?, ?)`
+    ).run(copy.id, copy.filePath, row.file_path, result.mask, auto ? 1 : 0)
   })()
   return { filePath: copy.filePath, sceneId: copy.sceneId ?? null, created: true }
 }

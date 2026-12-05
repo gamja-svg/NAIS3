@@ -71,6 +71,7 @@ import { groupPresets } from '../lib/custom-preset-folders'
 import { usePresetFolderStore } from '../stores/custom-preset-folder-store'
 import { PresetFolderPicker } from './custom-preset-folder-picker'
 import { TopSetButton } from './custom-top-set'
+import { AutoCensorButton } from './custom-auto-censor'
 import { noteSceneCardClick, useSceneCardDoubleClick } from '../lib/custom-scene-double-click'
 import { SortableList, SortableRow } from './sortable-list'
 import { Button } from './ui/button'
@@ -713,6 +714,8 @@ function SceneGrid(): React.JSX.Element {
           tip={t('ui.customAckAllPendingValue', pendingCount)}
           onClick={() => void ackAllPending()}
         />
+        {/* [custom] 전체 딸깍 — 검열 태그가 있는 씬의 대표 이미지를 학습한 모델로 한 번에 칠한다 */}
+        <AutoCensorButton presetId={activePresetId} />
 
         <div className="flex-1" />
 

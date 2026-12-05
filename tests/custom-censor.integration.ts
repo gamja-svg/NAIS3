@@ -107,7 +107,8 @@ describe('custom: censor save', () => {
       basePath: file,
       width: W,
       height: H,
-      maskBase64: null
+      maskBase64: null,
+      auto: false
     })
     const saved = await saveCensor(file, await maskPng())
     expect(saved).toMatchObject({ sceneId: scene, created: true })

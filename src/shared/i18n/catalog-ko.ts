@@ -382,6 +382,10 @@ export const KO = {
   'ui.customCensorUndo': '되돌리기 (Ctrl+Z)',
   'ui.customCensorPickSmaller': '더 작게',
   'ui.customCensorPickBigger': '더 크게',
+  'ui.customAutoCensorBadge': '자동칠',
+  'ui.customAutoCensorPendingCountValue': '확인 전 {0}',
+  'ui.customAutoCensorShowOnlyValue':
+    '딸깍 자동칠 중 확인 전인 씬만 보기 ({0}) — 검수 모드도 그 씬들만 넘깁니다',
   'ui.customAutoCensorBadModelValue': '딸깍에 쓸 수 없는 모델입니다 (출력 {0})',
   'ui.customAutoCensorNoModelFileValue': '모델 파일(.onnx)을 찾을 수 없습니다: {0}',
   'ui.customAutoCensorNoModel': '딸깍 모델 파일(.onnx)을 먼저 골라 주세요',

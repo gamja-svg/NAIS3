@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { openCensor, saveCensor } from '../src/main/custom/censor'
+import { markAutoCensored, openCensor, saveCensor } from '../src/main/custom/censor'
 import {
   autoCensorShapes,
   planAutoCensor,
@@ -182,6 +182,8 @@ describe('custom: auto censor all', () => {
     plan = { 'a.webp': [{ cls: 3, conf: 0.9, x: 6, y: 6 }] }
     await runAutoCensorPreset(preset)
     const cover = listScenes(preset)[0].thumbnailPath
+    // 씬 목록에 '확인 전 자동칠' 표시
+    expect(markAutoCensored(listScenes(preset))[0].autoCensor).toBe(true)
     const opened = await openCensor(cover)
     expect(opened).toMatchObject({ auto: true })
     expect(opened.maskBase64).not.toBeNull()
@@ -201,6 +203,7 @@ describe('custom: auto censor all', () => {
     expect(readFileSync(cover).includes(MARK)).toBe(false)
     expect(autoFlag(cover)).toBe(0)
     expect((await openCensor(cover)).auto).toBe(false)
+    expect(markAutoCensored(listScenes(preset))[0].autoCensor).toBeUndefined()
     expect(await whiteAt(cover, 6, 6)).toBe(true)
     expect(await whiteAt(cover, 0, 0)).toBe(false)
   })

@@ -102,6 +102,25 @@ export async function openCensor(filePath: string): Promise<CensorOpenResult> {
   }
 }
 
+/** 확인 전 자동칠 그림의 경로들 */
+function autoCensoredPaths(): Set<string> {
+  const rows = censorDb()
+    .prepare(
+      'SELECT i.file_path AS path FROM custom_censor c JOIN images i ON i.id = c.image_id WHERE c.auto = 1'
+    )
+    .all() as { path: string }[]
+  return new Set(rows.map((r) => r.path))
+}
+
+/** 대표 이미지가 확인 전 자동칠인 씬에 표시를 붙인다 (씬 목록의 '자동칠만 보기'용) */
+export function markAutoCensored<T extends { thumbnailPath: string; autoCensor?: boolean }>(
+  scenes: T[]
+): T[] {
+  const auto = autoCensoredPaths()
+  if (auto.size === 0) return scenes
+  return scenes.map((s) => (auto.has(s.thumbnailPath) ? { ...s, autoCensor: true } : s))
+}
+
 /** 그림의 검열 상태 — 사람이 칠한 그림, 확인 전 자동칠, 칠하지 않은 그림(null) */
 export function censorStateOf(filePath: string): 'manual' | 'auto' | null {
   const row = imageByPath(filePath)

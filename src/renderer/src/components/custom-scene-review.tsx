@@ -358,6 +358,11 @@ export function SceneReview({ scenes }: { scenes: Scene[] }): React.JSX.Element 
                 {t('ui.notGenerated')}
               </span>
             )}
+            {scene.autoCensor && (
+              <span className="shrink-0 rounded-full bg-hue-amber px-1.5 py-0.5 text-[11px] font-bold leading-none text-black">
+                {t('ui.customAutoCensorBadge')}
+              </span>
+            )}
             <span className="shrink-0 font-mono text-[12px] opacity-70">
               {index + 1} / {list.length}
             </span>

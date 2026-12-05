@@ -584,7 +584,15 @@ function SceneGrid(): React.JSX.Element {
   const pendingOnly = useScenesStore((s) => s.pendingOnly)
   const setPendingOnly = useScenesStore((s) => s.setPendingOnly)
   const pendingCount = scenes.filter((s) => s.pending).length
-  const shownScenes = pendingOnly ? scenes.filter((s) => s.pending) : scenes
+  // [custom] 자동칠만 보기 — 보는 동안 확인한 씬도 남긴다
+  const autoOnly = useScenesStore((s) => s.autoOnly)
+  const autoSeen = useScenesStore((s) => s.autoSeen)
+  const shownScenes =
+    pendingOnly || autoOnly
+      ? scenes.filter(
+          (s) => (!pendingOnly || s.pending) && (!autoOnly || s.autoCensor || autoSeen.has(s.id))
+        )
+      : scenes
 
   // [custom] 히스토리의 '씬 위치로 이동' — 그 씬 카드가 보이게 스크롤하고 잠깐 강조한다
   const focusSceneId = useScenesStore((s) => s.focusSceneId)
@@ -1269,6 +1277,17 @@ const SceneCard = memo(function SceneCard({
           {scene.pending && (
             <span className="pointer-events-none absolute right-9 top-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[11px] font-bold leading-none text-on-accent shadow">
               {t('ui.notGenerated')}
+            </span>
+          )}
+          {/* [custom] 대표 이미지가 확인 전 자동칠(딸깍) */}
+          {scene.autoCensor && (
+            <span
+              className={cn(
+                'pointer-events-none absolute right-9 rounded-full bg-hue-amber px-1.5 py-0.5 text-[11px] font-bold leading-none text-black shadow',
+                scene.pending ? 'top-7' : 'top-1.5'
+              )}
+            >
+              {t('ui.customAutoCensorBadge')}
             </span>
           )}
 

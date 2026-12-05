@@ -67,6 +67,11 @@ interface ScenesState {
   /** [custom] 변경 후 미생성 씬만 보기 (씬 위치로 이동이 가려진 씬을 보여 주려고 끌 수 있게 스토어에 둔다) */
   pendingOnly: boolean
   setPendingOnly: (on: boolean) => void
+  /** [custom] 확인 전 자동칠(딸깍) 씬만 보기 */
+  autoOnly: boolean
+  /** [custom] 자동칠만 보는 동안 한 번이라도 자동칠이었던 씬 — 확인해도 목록에서 바로 사라지지 않게 */
+  autoSeen: ReadonlySet<number>
+  setAutoOnly: (on: boolean) => void
   /** [custom] 검수 모드에서 보고 있는 씬 (null = 꺼짐) — 대표 이미지를 한 장씩 넘겨 본다 */
   reviewSceneId: number | null
   setReviewScene: (id: number | null) => void
@@ -242,18 +247,46 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     }
     // 미생성만 보는 중이라 안 보이는 씬이면 필터를 끈다
     if (get().pendingOnly && !target.pending) set({ pendingOnly: false })
+    if (get().autoOnly && !target.autoCensor && !get().autoSeen.has(sceneId))
+      set({ autoOnly: false, autoSeen: new Set() })
     set({ focusSceneId: sceneId })
     if (reviewing && target.thumbnailPath) set({ reviewSceneId: sceneId })
   },
   pendingOnly: false,
   setPendingOnly: (on) => set({ pendingOnly: on }),
+  autoOnly: false,
+  autoSeen: new Set(),
+  setAutoOnly: (on) =>
+    set({
+      autoOnly: on,
+      autoSeen: on
+        ? new Set(
+            get()
+              .scenes.filter((s) => s.autoCensor)
+              .map((s) => s.id)
+          )
+        : new Set()
+    }),
   clearFocusScene: () => set({ focusSceneId: null }),
   reviewSceneId: null,
   setReviewScene: (id) => set({ reviewSceneId: id }),
   setActivePreset: async (id) => {
     selectionAnchor = null
-    set({ activePresetId: id, selectedId: null, selection: new Set(), reviewSceneId: null })
+    set({
+      activePresetId: id,
+      selectedId: null,
+      selection: new Set(),
+      reviewSceneId: null,
+      autoSeen: new Set()
+    })
     await get().load()
+    // [custom] 자동칠만 보는 중이면 새 프리셋의 자동칠로 다시 잡는다 (없으면 끈다)
+    if (get().autoOnly) {
+      const ids = get()
+        .scenes.filter((s) => s.autoCensor)
+        .map((s) => s.id)
+      set(ids.length > 0 ? { autoSeen: new Set(ids) } : { autoOnly: false })
+    }
   },
   createPreset: async (name) => {
     const { id } = await window.nais.invoke('scenePresets:create', { name })
@@ -295,9 +328,12 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     const name = before[at]?.name
     await get().setActivePreset(next.id) // 검수는 여기서 닫힌다 (씬 목록이 바뀐다)
     if (!reviewing || get().activePresetId !== next.id) return
-    const { scenes, pendingOnly } = get()
+    const { scenes, pendingOnly, autoOnly } = get()
     const ok = (s: Scene | undefined): s is Scene =>
-      !!s && !!s.thumbnailPath && (!pendingOnly || s.pending === true)
+      !!s &&
+      !!s.thumbnailPath &&
+      (!pendingOnly || s.pending === true) &&
+      (!autoOnly || s.autoCensor === true)
     let first = scenes.find((s) => s.name === name && ok(s))
     // 그 자리에 그림이 없으면 가장 가까운 그림 있는 씬 (뒤쪽 먼저)
     for (let d = 0; !first && d < scenes.length; d++) {
@@ -324,7 +360,13 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     const { items } = await window.nais.invoke('scenes:list', { presetId })
     void get().refreshReservedTotal() // 예약 총합(전 프리셋)도 함께 갱신
     if (seq !== loadSeq || get().activePresetId !== presetId) return // 더 최신 로드가 있으면 폐기
-    set({ scenes: items })
+    // [custom] 자동칠만 보는 중에 새로 칠한 씬도 목록에 넣는다 (확인한 씬은 그대로 남긴다)
+    const fresh = get().autoOnly
+      ? items.filter((s) => s.autoCensor && !get().autoSeen.has(s.id))
+      : []
+    if (fresh.length > 0)
+      set({ scenes: items, autoSeen: new Set([...get().autoSeen, ...fresh.map((s) => s.id)]) })
+    else set({ scenes: items })
   },
   select: (selectedId) => {
     if (selectedId !== get().selectedId) recordNav() // 마우스 뒤로/앞으로용 히스토리

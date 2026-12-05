@@ -153,7 +153,7 @@ import {
   setTopSetFormat,
   shrinkImage
 } from './custom/top-set'
-import { openCensor, readCensorBase, saveCensor } from './custom/censor'
+import { markAutoCensored, openCensor, readCensorBase, saveCensor } from './custom/censor'
 import { pickShape, warmSam } from './custom/censor-sam'
 import {
   autoCensorShapes,
@@ -611,9 +611,13 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     }, 600)
     return { restarting: true as const }
   })
-  handle('scenes:list', ({ presetId }) => ({ items: listScenes(presetId) }))
+  // [custom] 대표 이미지가 확인 전 자동칠(딸깍)인 씬 표시
+  handle('scenes:list', ({ presetId }) => ({ items: markAutoCensored(listScenes(presetId)) }))
   handle('scenes:create', ({ presetId, name }) => ({ id: createScene(presetId, name) }))
-  handle('scenes:get', ({ id }) => ({ scene: getScene(id) }))
+  handle('scenes:get', ({ id }) => {
+    const scene = getScene(id)
+    return { scene: scene ? markAutoCensored([scene])[0] : scene }
+  })
   handle('scenes:update', ({ id, patch }) => {
     updateScene(id, patch)
   })

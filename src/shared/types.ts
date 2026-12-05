@@ -493,6 +493,8 @@ export interface Scene {
   hasFavorite: boolean
   /** [custom] 내용(프롬프트·네거티브·크기) 변경 뒤 아직 한 장도 생성하지 않았거나, 이미지가 0장인 씬 */
   pending?: boolean
+  /** [custom] 대표 이미지가 전체 딸깍이 칠하고 아직 사람이 확인하지 않은 그림 */
+  autoCensor?: boolean
   /** [custom] 씬 메모(별명) — 어떤 장면인지 한눈에 보이게. 파일 이름에는 쓰지 않는다 */
   memo?: string
   /** [custom] 씬별 투명 배경 — 켠 씬은 사이드바 설정과 상관없이 투명 배경으로 뽑는다 (V5 모델) */

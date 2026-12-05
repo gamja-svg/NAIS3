@@ -369,6 +369,10 @@ export const ZH_CN = {
   'ui.customCensorUndo': '撤销 (Ctrl+Z)',
   'ui.customCensorPickSmaller': '更小',
   'ui.customCensorPickBigger': '更大',
+  'ui.customAutoCensorBadge': '自动',
+  'ui.customAutoCensorPendingCountValue': '未确认 {0}',
+  'ui.customAutoCensorShowOnlyValue':
+    '只显示自动涂色未确认的场景（{0}）— 检查模式也只在这些场景间切换',
   'ui.customAutoCensorBadModelValue': '此模型不能用于一键打码（输出 {0}）',
   'ui.customAutoCensorNoModelFileValue': '找不到模型文件 (.onnx)：{0}',
   'ui.customAutoCensorNoModel': '请先选择一键打码模型文件 (.onnx)',

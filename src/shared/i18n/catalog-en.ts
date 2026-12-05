@@ -388,6 +388,10 @@ export const EN = {
   'ui.customCensorUndo': 'Undo (Ctrl+Z)',
   'ui.customCensorPickSmaller': 'Smaller',
   'ui.customCensorPickBigger': 'Bigger',
+  'ui.customAutoCensorBadge': 'Auto',
+  'ui.customAutoCensorPendingCountValue': 'Unchecked {0}',
+  'ui.customAutoCensorShowOnlyValue':
+    'Show only scenes with unchecked auto paint ({0}) — review mode steps through them only',
   'ui.customAutoCensorBadModelValue': 'This model cannot be used for auto censor (output {0})',
   'ui.customAutoCensorNoModelFileValue': 'Model file (.onnx) not found: {0}',
   'ui.customAutoCensorNoModel': 'Choose the auto censor model file (.onnx) first',

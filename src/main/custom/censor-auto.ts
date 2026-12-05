@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'fs'
+import { existsSync, readFileSync, statSync } from 'fs'
 import { createRequire } from 'node:module'
 import { extname } from 'path'
 import type * as Ort from 'onnxruntime-node'
@@ -142,7 +142,9 @@ async function getDetector(): Promise<AutoCensorDetector | null> {
 }
 
 export async function readPicture(path: string): Promise<Picture> {
-  const { data, info } = await sharp(path)
+  // 파일을 먼저 읽어 넘긴다 — 경로로 열면 sharp(libvips)가 파일을 열어 둔 채 캐시해서
+  // Windows에서 그 그림을 지우거나 옮길 수 없게 된다 (전체 딸깍은 많은 그림을 연다)
+  const { data, info } = await sharp(readFileSync(path))
     .removeAlpha()
     .toColourspace('srgb')
     .raw()

@@ -90,7 +90,8 @@ export async function openCensor(filePath: string): Promise<CensorOpenResult> {
   const saved = row ? censorOf(row) : undefined
   // 원본이 옮겨졌거나 지워졌으면 칠한 그림을 바탕으로 쓴다 (그때는 지우개로 되살릴 수 없다)
   const basePath = saved && existsSync(saved.source_path) ? saved.source_path : filePath
-  const meta = await sharp(basePath).metadata()
+  // 파일을 읽어 넘긴다 — 경로로 열면 Windows에서 원본이 잠긴 채로 남을 수 있다
+  const meta = await sharp(readFileSync(basePath)).metadata()
   const reopened = !!saved && basePath !== filePath
   return {
     basePath,

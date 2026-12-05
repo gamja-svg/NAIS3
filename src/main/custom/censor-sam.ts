@@ -182,7 +182,8 @@ let embedding: Embedding | null = null
 async function loadPicture(path: string): Promise<Picture> {
   const key = `${path}|${statSync(path).mtimeMs}`
   if (picture?.key === key) return picture
-  const { data, info } = await sharp(path)
+  // 파일을 읽어 넘긴다 — 경로로 열면 Windows에서 그림이 잠긴 채로 남을 수 있다
+  const { data, info } = await sharp(readFileSync(path))
     .removeAlpha()
     .toColourspace('srgb')
     .raw()

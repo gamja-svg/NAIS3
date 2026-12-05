@@ -53,7 +53,8 @@ afterEach(() => {
   setAutoCensorDetector(null)
   setAutoCensorHooks({})
   closeDb()
-  rmSync(environment.directory, { recursive: true, force: true })
+  // Windows는 방금 쓴 파일을 잠깐 잡고 있을 수 있다 (백신 검사 등) — 몇 번 다시 해 본다
+  rmSync(environment.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
 async function grayWebp(): Promise<Buffer> {
@@ -90,7 +91,8 @@ async function sceneWith(preset: number, name: string, prompt: string | null): P
 
 /** 칠한 정도 — 흰색이면 true */
 async function whiteAt(file: string, x: number, y: number): Promise<boolean> {
-  const data = await sharp(file).removeAlpha().raw().toBuffer()
+  // 파일을 읽어 넘긴다 — 경로로 열면 Windows에서 지울 때까지 잠겨 있다
+  const data = await sharp(readFileSync(file)).removeAlpha().raw().toBuffer()
   const i = (y * W + x) * 3
   return data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255
 }

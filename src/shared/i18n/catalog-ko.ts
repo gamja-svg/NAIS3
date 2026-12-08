@@ -1295,7 +1295,8 @@ export const KO = {
   'ui.onboardingPromptSingleHint': '모든 태그를 한곳에 씁니다.',
   'ui.onboardingPromptSplit': '세 칸',
   'ui.onboardingPromptSplitHint': '자주 쓰는 태그는 고정해 두고 바꿀 부분만 고칩니다.',
-  'ui.onboardingStorageTitle': '이미지 저장'
+  'ui.onboardingStorageTitle': '이미지 저장',
+  'ui.shortcutAlreadyInUse': '이미 "{0}"에 지정된 단축키입니다'
 } as const
 
 export type MessageId = keyof typeof KO

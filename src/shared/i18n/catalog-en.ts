@@ -1326,5 +1326,6 @@ export const EN = {
   'ui.onboardingPromptSingleHint': 'All tags in one place.',
   'ui.onboardingPromptSplit': 'Three boxes',
   'ui.onboardingPromptSplitHint': 'Keep your usual tags fixed and edit only what changes.',
-  'ui.onboardingStorageTitle': 'Saving Images'
+  'ui.onboardingStorageTitle': 'Saving Images',
+  'ui.shortcutAlreadyInUse': 'Shortcut already assigned to "{0}"'
 } as const satisfies MessageCatalog

@@ -1268,5 +1268,6 @@ export const ZH_CN = {
   'ui.onboardingPromptSingleHint': '所有标签写在一处。',
   'ui.onboardingPromptSplit': '三个框',
   'ui.onboardingPromptSplitHint': '常用标签固定下来，只改需要变化的部分。',
-  'ui.onboardingStorageTitle': '保存图片'
+  'ui.onboardingStorageTitle': '保存图片',
+  'ui.shortcutAlreadyInUse': '该快捷键已分配给“{0}”'
 } satisfies MessageCatalog

@@ -92,14 +92,9 @@ export function PromptPanel(): React.JSX.Element {
   const estimateSize = source
     ? snapNaiResolution(source.width, source.height)
     : { width: request.width, height: request.height }
-  const [paramsOpen, setParamsOpen] = useState(false)
+  const paramsOpen = useLayoutStore((s) => s.paramsOpen)
+  const setParamsOpen = useLayoutStore((s) => s.setParamsOpen)
   const quickGenerationControlsEnabled = useLayoutStore((s) => s.quickGenerationControlsEnabled)
-
-  useEffect(() => {
-    const openParams = (): void => setParamsOpen((v) => !v)
-    window.addEventListener('shortcut:openParams', openParams)
-    return () => window.removeEventListener('shortcut:openParams', openParams)
-  }, [])
 
   // 씬 모드: 생성은 예약된 씬들을 예약 수만큼 큐에 넣는다. 예약 0이면 생성 버튼 비활성.
   const centerMode = useLayoutStore((s) => s.centerMode)

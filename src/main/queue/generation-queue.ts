@@ -193,6 +193,14 @@ export class GenerationQueue extends EventEmitter {
     else if (detached) this.emitChanged()
   }
 
+  /** [custom] 뽑는 중인 항목에 알려 둘 것을 붙인다 (결과 파일에 같이 적힌다) */
+  setWarning(id: string, warning: string): void {
+    const item = this.items.get(id)
+    if (!item) return
+    item.warning = warning
+    this.emitChanged()
+  }
+
   /**
    * [custom] 그 씬을 지금 뽑는 중이면 'generating', 기다리는 항목만 있으면 'pending', 없으면 null.
    * parallel: 동시 생성(계정 2개 이상) 중인지 — 기다리는 항목을 다른 계정이 먼저 뽑을 수 있다.

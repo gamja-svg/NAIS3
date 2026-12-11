@@ -1411,6 +1411,17 @@ const SceneCard = memo(function SceneCard({
                     )}
                   >
                     <ImagePlus size={10} /> {t('ui.customSceneI2iBadge')}
+                    {scene.img2img.mask && ` · ${t('ui.customSceneInpaintBadge')}`}
+                  </div>
+                )}
+                {/* [custom] 씬별 인물 수 */}
+                {scene.characters && scene.characters.length > 0 && (
+                  <div
+                    className="mt-0.5 flex w-fit items-center gap-1 rounded bg-violet-600/90 px-1 text-[10.5px] font-medium leading-4 text-white"
+                    title={scene.characters.map((c) => c.prompt).join('\n')}
+                  >
+                    <UsersRound size={10} />{' '}
+                    {t('ui.customSceneCharactersBadgeValue', scene.characters.length)}
                   </div>
                 )}
                 {/* [custom] 씬 메모 — 어떤 장면인지 한눈에 */}

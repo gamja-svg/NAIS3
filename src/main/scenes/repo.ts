@@ -12,6 +12,7 @@ import type {
   QueueItem,
   Scene,
   SceneImage,
+  SceneCharacter,
   SceneImg2Img,
   ScenePreset,
   SceneReservation
@@ -37,6 +38,7 @@ interface Row {
   transparent?: number | null
   refs_off?: number | null
   i2i?: string | null
+  chars?: string | null
 }
 
 /** 출연별 예약 내역 파싱 (키 '' = 사이드바) */
@@ -97,7 +99,8 @@ function toScene(
     ...(r.memo ? { memo: r.memo } : {}), // [custom] 씬 메모
     ...(r.transparent ? { transparent: true } : {}), // [custom] 씬별 투명 배경
     ...(r.refs_off ? { referencesOff: true } : {}), // [custom] 씬별 레퍼런스 끄기
-    ...(r.i2i ? { img2img: JSON.parse(r.i2i) as SceneImg2Img } : {}) // [custom] 씬별 i2i
+    ...(r.i2i ? { img2img: i2iOf(JSON.parse(r.i2i)) } : {}), // [custom] 씬별 i2i
+    ...(r.chars ? { characters: JSON.parse(r.chars) as SceneCharacter[] } : {}) // [custom] 씬별 인물
   }
 }
 
@@ -135,9 +138,18 @@ function marksDb(): ReturnType<typeof getDb> {
          scene_id INTEGER PRIMARY KEY,
          source TEXT NOT NULL,
          strength REAL NOT NULL,
-         noise REAL NOT NULL
+         noise REAL NOT NULL,
+         mask TEXT
        )`
     )
+    // 씬별 캐릭터 프롬프트 — 줄이 있으면 그 씬은 이 인물들로 보낸다 (JSON 배열)
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS custom_scene_chars (scene_id INTEGER PRIMARY KEY, chars TEXT NOT NULL)'
+    )
+    // 인페인트 마스크 칸이 없던 때 만든 표에 더한다
+    const i2iCols = db.prepare('PRAGMA table_info(custom_scene_i2i)').all() as { name: string }[]
+    if (!i2iCols.some((c) => c.name === 'mask'))
+      db.exec('ALTER TABLE custom_scene_i2i ADD COLUMN mask TEXT')
     // 기준 칸이 없던 때 만든 표에 더한다
     const cols = db.prepare('PRAGMA table_info(custom_scene_marks)').all() as { name: string }[]
     for (const col of ['base_prompt', 'base_negative'])
@@ -244,16 +256,57 @@ export function isSceneReferencesOff(id: number): boolean {
 
 /** [custom] 씬별 i2i 설정을 JSON 한 칸으로 읽는 SQL */
 function i2iSql(table: string): string {
-  return `(SELECT json_object('source', source, 'strength', strength, 'noise', noise)
+  return `(SELECT json_object('source', source, 'strength', strength, 'noise', noise, 'mask', mask)
            FROM custom_scene_i2i WHERE scene_id = ${table}.id)`
+}
+
+/** [custom] 씬별 캐릭터 프롬프트를 JSON 한 칸으로 읽는 SQL */
+function charsSql(table: string): string {
+  return `(SELECT chars FROM custom_scene_chars WHERE scene_id = ${table}.id)`
+}
+
+/** [custom] DB에서 읽은 i2i 묶음 — 마스크가 없으면 칸을 뺀다 */
+function i2iOf(raw: {
+  source: string
+  strength: number
+  noise: number
+  mask?: string | null
+}): SceneImg2Img {
+  return {
+    source: raw.source,
+    strength: raw.strength,
+    noise: raw.noise,
+    ...(raw.mask ? { mask: raw.mask } : {})
+  }
 }
 
 /** [custom] 씬별 i2i 설정 (없으면 null) */
 export function getSceneImg2Img(id: number): SceneImg2Img | null {
   const r = marksDb()
-    .prepare('SELECT source, strength, noise FROM custom_scene_i2i WHERE scene_id = ?')
-    .get(id) as SceneImg2Img | undefined
-  return r ? { source: r.source, strength: r.strength, noise: r.noise } : null
+    .prepare('SELECT source, strength, noise, mask FROM custom_scene_i2i WHERE scene_id = ?')
+    .get(id) as { source: string; strength: number; noise: number; mask: string | null } | undefined
+  return r ? i2iOf(r) : null
+}
+
+/** [custom] 씬별 캐릭터 프롬프트 (없으면 빈 배열) */
+export function getSceneCharacters(id: number): SceneCharacter[] {
+  const r = marksDb().prepare('SELECT chars FROM custom_scene_chars WHERE scene_id = ?').get(id) as
+    { chars: string } | undefined
+  return r ? (JSON.parse(r.chars) as SceneCharacter[]) : []
+}
+
+/** [custom] 씬별 캐릭터 프롬프트 넣기([]면 끄기). 값이 실제로 바뀌었으면 true */
+export function setSceneCharacters(id: number, chars: SceneCharacter[]): boolean {
+  const db = marksDb()
+  const next = JSON.stringify(chars)
+  if (JSON.stringify(getSceneCharacters(id)) === next) return false
+  if (chars.length === 0) db.prepare('DELETE FROM custom_scene_chars WHERE scene_id = ?').run(id)
+  else
+    db.prepare(
+      `INSERT INTO custom_scene_chars (scene_id, chars) VALUES (?, ?)
+       ON CONFLICT(scene_id) DO UPDATE SET chars = excluded.chars`
+    ).run(id, next)
+  return true
 }
 
 /** [custom] 씬별 i2i 켜기(설정)·끄기(null). 값이 실제로 바뀌었으면 true */
@@ -266,16 +319,17 @@ export function setSceneImg2Img(id: number, value: SceneImg2Img | null): boolean
       value &&
       before.source === value.source &&
       before.strength === value.strength &&
-      before.noise === value.noise)
+      before.noise === value.noise &&
+      (before.mask ?? null) === (value.mask ?? null))
   )
     return false
   if (value === null) db.prepare('DELETE FROM custom_scene_i2i WHERE scene_id = ?').run(id)
   else
     db.prepare(
-      `INSERT INTO custom_scene_i2i (scene_id, source, strength, noise) VALUES (?, ?, ?, ?)
+      `INSERT INTO custom_scene_i2i (scene_id, source, strength, noise, mask) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(scene_id) DO UPDATE SET source = excluded.source,
-         strength = excluded.strength, noise = excluded.noise`
-    ).run(id, value.source, value.strength, value.noise)
+         strength = excluded.strength, noise = excluded.noise, mask = excluded.mask`
+    ).run(id, value.source, value.strength, value.noise, value.mask ?? null)
   return true
 }
 
@@ -348,6 +402,7 @@ sceneEvents.on('deleted', (ids: number[]) => {
   db.prepare(`DELETE FROM custom_scene_transparent WHERE scene_id IN (${list})`).run(...ids)
   db.prepare(`DELETE FROM custom_scene_refs_off WHERE scene_id IN (${list})`).run(...ids)
   db.prepare(`DELETE FROM custom_scene_i2i WHERE scene_id IN (${list})`).run(...ids)
+  db.prepare(`DELETE FROM custom_scene_chars WHERE scene_id IN (${list})`).run(...ids)
   db.prepare(`DELETE FROM custom_scene_marks WHERE scene_id IN (${list})`).run(...ids)
 })
 
@@ -448,6 +503,7 @@ export function listScenes(presetId: number): Scene[] {
               (SELECT 1 FROM custom_scene_transparent WHERE scene_id = s.id) AS transparent,
               (SELECT 1 FROM custom_scene_refs_off WHERE scene_id = s.id) AS refs_off,
               ${i2iSql('s')} AS i2i,
+              ${charsSql('s')} AS chars,
               cover.id AS thumb_id,
               cover.created_at AS thumb_created_at,
               length(cover.thumbnail) AS thumb_size,
@@ -495,7 +551,8 @@ export function getScene(id: number): Scene | null {
               (SELECT memo FROM custom_scene_memos WHERE scene_id = gen_scenes.id) AS memo,
               (SELECT 1 FROM custom_scene_transparent WHERE scene_id = gen_scenes.id) AS transparent,
               (SELECT 1 FROM custom_scene_refs_off WHERE scene_id = gen_scenes.id) AS refs_off,
-              ${i2iSql('gen_scenes')} AS i2i
+              ${i2iSql('gen_scenes')} AS i2i,
+              ${charsSql('gen_scenes')} AS chars
        FROM gen_scenes WHERE id = ?`
     )
     .get(id, id) as (Row & { image_count: number }) | undefined
@@ -898,7 +955,8 @@ export async function exportScenesJson(presetId: number): Promise<boolean> {
               (SELECT memo FROM custom_scene_memos WHERE scene_id = gen_scenes.id) AS memo,
               (SELECT 1 FROM custom_scene_transparent WHERE scene_id = gen_scenes.id) AS transparent,
               (SELECT 1 FROM custom_scene_refs_off WHERE scene_id = gen_scenes.id) AS refs_off,
-              ${i2iSql('gen_scenes')} AS i2i
+              ${i2iSql('gen_scenes')} AS i2i,
+              ${charsSql('gen_scenes')} AS chars
        FROM gen_scenes WHERE preset_id = ? ORDER BY sort_order, id`
     )
     .all(presetId) as Row[]
@@ -918,7 +976,8 @@ export async function exportScenesJson(presetId: number): Promise<boolean> {
     ...(s.memo ? { memo: s.memo } : {}), // [custom] 씬 메모
     ...(s.transparent ? { transparent: true } : {}), // [custom] 씬별 투명 배경
     ...(s.refs_off ? { references: false } : {}), // [custom] 씬별 레퍼런스 끄기
-    ...(s.i2i ? { img2img: JSON.parse(s.i2i) as SceneImg2Img } : {}) // [custom] 씬별 i2i
+    ...(s.i2i ? { img2img: i2iOf(JSON.parse(s.i2i)) } : {}), // [custom] 씬별 i2i
+    ...(s.chars ? { characters: JSON.parse(s.chars) as SceneCharacter[] } : {}) // [custom] 씬별 인물
   }))
   // [custom] 프리셋 이름을 같이 적는다 — 감시 폴더가 이 이름으로 넣을 프리셋을 정한다
   const preset = getPresetName(presetId)
@@ -999,6 +1058,11 @@ export function applyImportedScenes(
     if (value === undefined || !setSceneImg2Img(sceneId, value)) return
     if (!outcome.sceneIds.includes(sceneId)) outcome.sceneIds.push(sceneId)
   }
+  // [custom] 씬별 캐릭터 프롬프트 — 칸이 있을 때만 맞춘다. 바뀌면 다시 뽑을 씬으로 친다
+  const applyCharacters = (sceneId: number, value: SceneCharacter[] | undefined): void => {
+    if (value === undefined || !setSceneCharacters(sceneId, value)) return
+    if (!outcome.sceneIds.includes(sceneId)) outcome.sceneIds.push(sceneId)
+  }
   // [custom] 네거 짝 자동 붙이기 — 칸이 있을 때만 맞춘다. 바뀌면 다시 뽑을 씬으로 친다
   const applyAutoNegative = (sceneId: number, value: boolean | undefined): void => {
     if (value === undefined || !setSceneNegativeOff(sceneId, !value)) return
@@ -1038,6 +1102,7 @@ export function applyImportedScenes(
         applyAutoNegative(target.id, s.autoNegative)
         applyReferences(target.id, s.references)
         applyImg2Img(target.id, s.img2img)
+        applyCharacters(target.id, s.characters)
         continue
       }
       const name = s.name ?? t('ui.scene')
@@ -1074,6 +1139,7 @@ export function applyImportedScenes(
         applyAutoNegative(existing.id, s.autoNegative)
         applyReferences(existing.id, s.references)
         applyImg2Img(existing.id, s.img2img)
+        applyCharacters(existing.id, s.characters)
         continue
       }
       outcome.added++
@@ -1093,6 +1159,7 @@ export function applyImportedScenes(
       if (s.autoNegative === false) setSceneNegativeOff(Number(inserted.lastInsertRowid), true) // [custom]
       if (s.references === false) setSceneReferencesOff(Number(inserted.lastInsertRowid), true) // [custom]
       if (s.img2img) setSceneImg2Img(Number(inserted.lastInsertRowid), s.img2img) // [custom]
+      if (s.characters?.length) setSceneCharacters(Number(inserted.lastInsertRowid), s.characters) // [custom]
     }
   })()
   // [custom] 새 씬을 번호 자리에 — 있던 씬의 순서는 그대로 둔다

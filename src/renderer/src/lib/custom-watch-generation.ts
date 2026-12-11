@@ -12,6 +12,10 @@ import type {
 export interface WatchJob {
   scene: string
   request: GenerationRequest
+  /** 인페인트(마스크)로 뽑는 씬 */
+  inpaint?: boolean
+  /** 씬별 캐릭터 프롬프트로 보내는 인물 수 */
+  characters?: number
 }
 
 export interface WatchGenerationDeps {
@@ -41,12 +45,15 @@ function summary(tracked: Tracked[], done: boolean): WatchGenerationReport {
     failed: tracked.filter(
       (s) => s.state !== 'generated' && s.state !== 'queued' && s.state !== 'generating'
     ).length,
-    scenes: tracked.map(({ scene, state, reason, tries, image }) => ({
+    scenes: tracked.map(({ scene, state, reason, tries, image, inpaint, characters, warning }) => ({
       scene,
       state,
       tries,
       ...(reason ? { reason } : {}),
-      ...(image ? { image } : {})
+      ...(image ? { image } : {}),
+      ...(inpaint ? { inpaint } : {}),
+      ...(characters ? { characters } : {}),
+      ...(warning ? { warning } : {})
     }))
   }
 }
@@ -61,6 +68,8 @@ export async function runWatchGeneration(
   const tracked: Tracked[] = jobs.map((job) => ({
     scene: job.scene,
     request: job.request,
+    ...(job.inpaint ? { inpaint: true } : {}),
+    ...(job.characters ? { characters: job.characters } : {}),
     id: null,
     state: 'queued',
     tries: 0
@@ -114,6 +123,7 @@ export async function runWatchGeneration(
       else if (item.state === 'done') {
         scene.state = 'generated'
         if (item.filePath) scene.image = baseName(item.filePath)
+        if (item.warning) scene.warning = item.warning
       } else if (item.state === 'cancelled') {
         scene.state = 'cancelled'
         scene.reason = item.error ?? deps.haltReason() ?? ''

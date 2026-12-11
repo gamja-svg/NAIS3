@@ -343,6 +343,21 @@ export const EN = {
     'The i2i source scene has no image: {0} — generate that scene first',
   'ui.customSceneI2iFileMissingValue': 'i2i source image file not found: {0}',
   'ui.customSceneI2iBadImageValue': 'Cannot read the i2i source image: {0}',
+  'ui.customSceneI2iMaskMissingValue': 'Inpaint mask file not found: {0}',
+  'ui.customSceneI2iBadMaskValue': 'Cannot read the inpaint mask: {0}',
+  'ui.customSceneI2iMaskResizedValue':
+    'The mask size ({0}) differs from the source ({1}), so it was stretched to the source size',
+  'ui.customSceneInpaintBadge': 'inpaint',
+  'ui.customSceneCharactersBadgeValue': '{0} chars',
+  'ui.customSceneCharacters': 'Characters',
+  'ui.customSceneCharactersHint':
+    'This scene uses the characters below instead of the sidebar characters',
+  'ui.customSceneCharacterAdd': 'Add character',
+  'ui.customSceneCharacterRemoveValue': 'Remove character {0}',
+  'ui.customSceneCharacterNameValue': 'Character {0}',
+  'ui.customSceneCharacterNegativeValue': 'Character {0} negative',
+  'ui.customSceneCharactersPositions': 'Set positions',
+  'ui.customSceneCharactersPositionsHint': 'Off: NAI chooses positions. On: drag the dots',
   'ui.customSceneReferencesOffBadge': 'Refs off',
   'ui.customSceneReferencesOffHint':
     'This scene sends no Precise Reference (and pays no reference cost).',

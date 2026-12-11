@@ -2,14 +2,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resolveI2iFile, withSceneImg2Img } from '../src/main/custom/scene-i2i'
+import { resolveI2iFile, withSceneCharacters, withSceneImg2Img } from '../src/main/custom/scene-i2i'
 import { closeDb, getDb, initDb } from '../src/main/db'
-import { parseImg2Img, parseSceneImport } from '../src/main/scenes/import-formats'
+import { parseCharacters, parseImg2Img, parseSceneImport } from '../src/main/scenes/import-formats'
 import {
   applyImportedScenes,
   createPreset,
+  getSceneCharacters,
   getSceneImg2Img,
-  listScenes
+  listScenes,
+  setSceneTransparent
 } from '../src/main/scenes/repo'
 import sharp from '../src/main/sharp'
 import type { GenerationRequest } from '../src/shared/types'
@@ -157,7 +159,7 @@ describe('custom: scene img2img request', () => {
     const [s101, s102] = listScenes(preset)
     addImage(s101.id, await picture('old.webp', 64, 96), 1) // 즐겨찾기 = 대표
     addImage(s101.id, await picture('new.webp', 128, 64))
-    const out = await withSceneImg2Img(request(s102.id), idle)
+    const { request: out } = await withSceneImg2Img(request(s102.id), idle)
     expect(out.source?.strength).toBe(0.45)
     expect(out.source?.noise).toBe(0.05)
     expect([out.width, out.height]).toEqual([64, 96])
@@ -165,9 +167,9 @@ describe('custom: scene img2img request', () => {
     expect([meta.format, meta.width, meta.height]).toEqual(['png', 64, 96])
 
     // i2i 칸이 없는 씬·이미 원본을 고른 요청은 그대로
-    expect(await withSceneImg2Img(request(s101.id), idle)).toEqual(request(s101.id))
+    expect((await withSceneImg2Img(request(s101.id), idle)).request).toEqual(request(s101.id))
     const chosen = { ...request(s102.id), source: { imageBase64: 'x', strength: 0.7, noise: 0 } }
-    expect(await withSceneImg2Img(chosen, idle)).toBe(chosen)
+    expect((await withSceneImg2Img(chosen, idle)).request).toBe(chosen)
   })
 
   it('uses a file path source and reports missing sources', async () => {
@@ -190,7 +192,7 @@ describe('custom: scene img2img request', () => {
       )!
     )
     const [a, b, c, d] = listScenes(preset)
-    expect((await withSceneImg2Img(request(a.id), idle)).width).toBe(96)
+    expect((await withSceneImg2Img(request(a.id), idle)).request.width).toBe(96)
     await expect(withSceneImg2Img(request(b.id), idle)).rejects.toThrow(/none\.png/)
     await expect(withSceneImg2Img(request(c.id), idle)).rejects.toThrow(/없는씬/)
     // 205는 그림이 없고 뽑는 중도 아니다
@@ -231,5 +233,199 @@ describe('custom: scene img2img request', () => {
         5
       )
     ).rejects.toThrow(/1/)
+  })
+})
+
+describe('custom: scene inpaint mask', () => {
+  it('reads the mask path, allows strength 1 with a mask and stores it as a change', () => {
+    expect(parseImg2Img({ source: '1', mask: 'F:\\m.png', strength: 1 })).toEqual({
+      source: '1',
+      strength: 1,
+      noise: 0,
+      mask: 'F:\\m.png'
+    })
+    expect(parseImg2Img({ source: '1', strength: 1 })?.strength).toBe(0.99)
+    const preset = createPreset('춤')
+    applyImportedScenes(
+      preset,
+      parseSceneImport(json([{ name: 'D2', prompt: 'a', img2img: { source: '1' } }]))!
+    )
+    const [d2] = listScenes(preset)
+    const masked = applyImportedScenes(
+      preset,
+      parseSceneImport(
+        json([{ name: 'D2', prompt: 'a', img2img: { source: '1', mask: 'F:\\m.png' } }])
+      )!
+    )
+    expect(masked.sceneIds).toEqual([d2.id])
+    expect(listScenes(preset)[0].img2img?.mask).toBe('F:\\m.png')
+  })
+
+  it('sends the mask with the source, stretches a wrong-size mask and keeps alpha for transparent scenes', async () => {
+    const preset = createPreset('춤')
+    const src = await picture('d1.webp', 64, 96)
+    const dir = join(environment.directory, 'pics')
+    const maskPath = join(dir, 'mask.png')
+    writeFileSync(
+      maskPath,
+      await sharp({ create: { width: 32, height: 48, channels: 3, background: '#000' } })
+        .composite([
+          {
+            input: await sharp({
+              create: { width: 16, height: 16, channels: 3, background: '#fff' }
+            })
+              .png()
+              .toBuffer(),
+            left: 0,
+            top: 0
+          }
+        ])
+        .png()
+        .toBuffer()
+    )
+    applyImportedScenes(
+      preset,
+      parseSceneImport(
+        json([
+          { name: 'D2', prompt: 'a', img2img: { source: src, mask: maskPath, strength: 1 } },
+          { name: 'D3', prompt: 'b', img2img: { source: src, mask: join(dir, 'none.png') } }
+        ])
+      )!
+    )
+    const [d2, d3] = listScenes(preset)
+    const out = await withSceneImg2Img(request(d2.id), idle)
+    expect(out.request.source?.strength).toBe(1)
+    expect(out.warning).toMatch(/32×48/)
+    const mask = await sharp(Buffer.from(out.request.source!.maskBase64!, 'base64'))
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    expect([mask.info.width, mask.info.height]).toEqual([64, 96])
+    expect(mask.data[0]).toBeGreaterThan(200) // 왼쪽 위 = 흰색 (다시 그릴 곳)
+    expect(mask.data[(95 * 64 + 63) * mask.info.channels]).toBeLessThan(50)
+    await expect(withSceneImg2Img(request(d3.id), idle)).rejects.toThrow(/none\.png/)
+
+    // 투명 배경 씬은 원본의 투명을 살린다
+    const clear = join(dir, 'clear.png')
+    writeFileSync(
+      clear,
+      await sharp({
+        create: { width: 64, height: 64, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } }
+      })
+        .png()
+        .toBuffer()
+    )
+    applyImportedScenes(
+      preset,
+      parseSceneImport(json([{ name: 'T', prompt: 'c', img2img: { source: clear } }]))!
+    )
+    const t = listScenes(preset).find((s) => s.name === 'T')!
+    const opaque = await withSceneImg2Img(request(t.id), idle)
+    expect(
+      (await sharp(Buffer.from(opaque.request.source!.imageBase64, 'base64')).metadata()).hasAlpha
+    ).toBe(false)
+    setSceneTransparent(t.id, true)
+    const kept = await withSceneImg2Img(request(t.id), idle)
+    expect(
+      (await sharp(Buffer.from(kept.request.source!.imageBase64, 'base64')).metadata()).hasAlpha
+    ).toBe(true)
+  })
+})
+
+describe('custom: scene characters', () => {
+  it('reads characters with positions, drops empty ones and limits to six', () => {
+    expect(
+      parseCharacters([
+        { prompt: ' girl, white hair ', negativePrompt: 'fingering', x: 0.3, y: 0.5 },
+        { prompt: 'girl, black hair', x: 1.4 },
+        { prompt: '' },
+        'x'
+      ])
+    ).toEqual([
+      { prompt: 'girl, white hair', negativePrompt: 'fingering', x: 0.3, y: 0.5 },
+      { prompt: 'girl, black hair', negativePrompt: '' }
+    ])
+    expect(parseCharacters(null)).toEqual([])
+    expect(parseCharacters(undefined)).toBeUndefined()
+    expect(
+      parseCharacters(Array.from({ length: 8 }, (_, i) => ({ prompt: `p${i}` })))
+    ).toHaveLength(6)
+    expect(parseCharacters([{ prompt: 'a', x: 0.1234, y: -1 }])).toEqual([
+      { prompt: 'a', negativePrompt: '', x: 0.123, y: 0 }
+    ])
+  })
+
+  it('stores characters per scene, marks changes and turns them off', () => {
+    const preset = createPreset('3P')
+    const chars = [
+      { prompt: 'girl, white hair', negativePrompt: 'fingering', x: 0.3, y: 0.5 },
+      { prompt: 'girl, black hair', negativePrompt: 'vaginal', x: 0.7, y: 0.5 },
+      { prompt: '1boy', negativePrompt: '', x: 0.5, y: 0.9 }
+    ]
+    applyImportedScenes(
+      preset,
+      parseSceneImport(json([{ name: '58', prompt: 'a', characters: chars }]))!
+    )
+    const [s58] = listScenes(preset)
+    expect(s58.characters).toEqual(chars)
+    expect(
+      applyImportedScenes(
+        preset,
+        parseSceneImport(json([{ name: '58', prompt: 'a', characters: chars }]))!
+      ).sceneIds
+    ).toEqual([])
+    expect(
+      applyImportedScenes(preset, parseSceneImport(json([{ name: '58', prompt: 'a' }]))!).sceneIds
+    ).toEqual([])
+    expect(getSceneCharacters(s58.id)).toHaveLength(3)
+    const moved = applyImportedScenes(
+      preset,
+      parseSceneImport(
+        json([
+          { name: '58', prompt: 'a', characters: [{ ...chars[0], x: 0.1 }, chars[1], chars[2]] }
+        ])
+      )!
+    )
+    expect(moved.sceneIds).toEqual([s58.id])
+    expect(
+      applyImportedScenes(preset, parseSceneImport(json([{ name: '58', characters: [] }]))!)
+        .sceneIds
+    ).toEqual([s58.id])
+    expect(getSceneCharacters(s58.id)).toEqual([])
+    expect(listScenes(preset)[0].characters).toBeUndefined()
+  })
+
+  it('sends the scene characters instead of the sidebar ones, with positions when given', () => {
+    const preset = createPreset('3P')
+    applyImportedScenes(
+      preset,
+      parseSceneImport(
+        json([
+          {
+            name: '58',
+            prompt: 'a',
+            characters: [{ prompt: 'A', x: 0.3, y: 0.5 }, { prompt: 'B' }]
+          },
+          { name: '59', prompt: 'b', characters: [{ prompt: 'A' }, { prompt: 'B' }] },
+          { name: '60', prompt: 'c' }
+        ])
+      )!
+    )
+    const [s58, s59, s60] = listScenes(preset)
+    const sidebar = {
+      ...request(s58.id),
+      characterPrompts: [{ prompt: 'sidebar', negativePrompt: '', enabled: true }],
+      useCoords: false
+    } as GenerationRequest
+    const a = withSceneCharacters(sidebar)
+    expect(a.characterPrompts).toEqual([
+      { prompt: 'A', negativePrompt: '', enabled: true, center: { x: 0.3, y: 0.5 } },
+      { prompt: 'B', negativePrompt: '', enabled: true }
+    ])
+    expect(a.useCoords).toBe(true)
+    expect(withSceneCharacters({ ...sidebar, sceneId: s59.id }).useCoords).toBe(false)
+    expect(withSceneCharacters({ ...sidebar, sceneId: s60.id })).toEqual({
+      ...sidebar,
+      sceneId: s60.id
+    })
   })
 })

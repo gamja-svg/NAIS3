@@ -39,7 +39,7 @@ import { prepareCharRefs, prepareVibes } from './refs/prepare'
 import { referencesSentFor } from '../shared/precise-reference'
 import { GenerationQueue } from './queue/generation-queue'
 import { laneSelection, parallelLanes, parallelTarget, refreshLaneBalance } from './custom/parallel'
-import { withSceneImg2Img } from './custom/scene-i2i'
+import { withSceneCharacters, withSceneImg2Img } from './custom/scene-i2i'
 import { guardClaudeChatGuest } from './custom/claude-chat'
 import { withFragmentNegatives } from './custom/fragment-negatives'
 import { getPresetName, getScene, isSceneReferencesOff, isSceneTransparent } from './scenes/repo'
@@ -202,7 +202,14 @@ const startup = app.whenReady().then(async () => {
   // 생성 파이프라인: 큐 → 조각/와일드카드 치환 → 바이브/캐릭레퍼 준비 → 스트리밍 생성 → 저장
   const queue = new GenerationQueue(async (rawRequest, id, signal, laneAccountId) => {
     // [custom] 씬별 i2i — 원본 그림을 실은 요청 (Anlas 계산도 i2i 기준). 씬 id는 계속 rawRequest에서 읽는다
-    const sceneRequest = await withSceneImg2Img(rawRequest, (sid) => queue.sceneState(sid), signal)
+    // [custom] 씬별 인물 — 넣어 둔 씬은 사이드바 캐릭터 대신 그 인물들로
+    const sceneI2i = await withSceneImg2Img(
+      withSceneCharacters(rawRequest),
+      (sid) => queue.sceneState(sid),
+      signal
+    )
+    const sceneRequest = sceneI2i.request
+    if (sceneI2i.warning) queue.setWarning(id, sceneI2i.warning)
     const selection = laneAccountId
       ? await laneSelection(laneAccountId, sceneRequest) // [custom] 동시 생성: 정해진 계정 (못 뽑으면 쉼)
       : await previewNaiAccountForGeneration(requestUsesV5Usage(sceneRequest))

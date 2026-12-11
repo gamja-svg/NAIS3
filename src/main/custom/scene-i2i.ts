@@ -3,7 +3,7 @@ import { isAbsolute } from 'path'
 import type { GenerationRequest, SceneImg2Img } from '../../shared/types'
 import { t } from '../i18n'
 import { isMemoryPath } from '../images/storage'
-import { getScene, getSceneImg2Img, sceneCoverByName } from '../scenes/repo'
+import { getScene, getSceneCharacters, getSceneImg2Img, sceneCoverByName } from '../scenes/repo'
 import sharp from '../sharp'
 
 /**
@@ -68,36 +68,102 @@ export async function resolveI2iFile(
   }
 }
 
-/** 씬 요청에 i2i 원본을 싣는다 — 씬에 i2i 설정이 없거나 이미 원본이 있으면 그대로 */
+/** 씬 요청에 i2i 원본을 싣는 결과 — warning: 뽑기는 하지만 알려 둘 것 */
+export interface SceneI2iResult {
+  request: GenerationRequest
+  warning?: string
+}
+
+/** 그림 파일을 PNG로 — keepAlpha면 투명을 살리고, 아니면 흰 바탕에 깐다 */
+async function pngOf(
+  file: string,
+  keepAlpha: boolean
+): Promise<{ data: Buffer; info: { width: number; height: number } }> {
+  // 파일을 읽어 넘긴다 — 경로로 열면 Windows에서 그림이 잠긴 채로 남을 수 있다
+  const img = sharp(readFileSync(file))
+  return (keepAlpha ? img : img.flatten({ background: '#ffffff' }))
+    .png()
+    .toBuffer({ resolveWithObject: true })
+}
+
+/**
+ * 씬 요청에 i2i 원본을 싣는다 — 씬에 i2i 설정이 없거나 이미 원본이 있으면 그대로.
+ * mask가 있으면 인페인트(흰색 = 다시 그릴 곳). 마스크 크기가 원본과 다르면 원본 크기로 늘리고 warning.
+ * 투명 배경 씬은 원본의 투명을 살려 보낸다.
+ */
 export async function withSceneImg2Img(
   request: GenerationRequest,
   queueState: SceneQueueState,
   signal?: AbortSignal
-): Promise<GenerationRequest> {
-  if (request.sceneId === undefined || request.source) return request
+): Promise<SceneI2iResult> {
+  if (request.sceneId === undefined || request.source) return { request }
   const config = getSceneImg2Img(request.sceneId)
-  if (!config) return request
+  if (!config) return { request }
   const scene = getScene(request.sceneId)
-  if (!scene) return request
+  if (!scene) return { request }
   const file = await resolveI2iFile(scene.presetId, config, queueState, signal)
   let png: { data: Buffer; info: { width: number; height: number } }
   try {
-    // 파일을 읽어 넘긴다 — 경로로 열면 Windows에서 그림이 잠긴 채로 남을 수 있다
-    png = await sharp(readFileSync(file))
-      .flatten({ background: '#ffffff' })
-      .png()
-      .toBuffer({ resolveWithObject: true })
+    png = await pngOf(file, Boolean(scene.transparent))
   } catch {
     throw new Error(t('ui.customSceneI2iBadImageValue', file))
   }
+  let maskBase64: string | undefined
+  let warning: string | undefined
+  if (config.mask) {
+    if (!existsSync(config.mask))
+      throw new Error(t('ui.customSceneI2iMaskMissingValue', config.mask))
+    let mask: { data: Buffer; info: { width: number; height: number } }
+    try {
+      mask = await pngOf(config.mask, false)
+    } catch {
+      throw new Error(t('ui.customSceneI2iBadMaskValue', config.mask))
+    }
+    if (mask.info.width !== png.info.width || mask.info.height !== png.info.height) {
+      warning = t(
+        'ui.customSceneI2iMaskResizedValue',
+        `${mask.info.width}×${mask.info.height}`,
+        `${png.info.width}×${png.info.height}`
+      )
+      mask = await sharp(mask.data)
+        .resize(png.info.width, png.info.height, { fit: 'fill' })
+        .png()
+        .toBuffer({ resolveWithObject: true })
+    }
+    maskBase64 = mask.data.toString('base64')
+  }
+  return {
+    request: {
+      ...request,
+      width: png.info.width,
+      height: png.info.height,
+      source: {
+        imageBase64: png.data.toString('base64'),
+        strength: config.strength,
+        noise: config.noise,
+        ...(maskBase64 ? { maskBase64 } : {})
+      }
+    },
+    ...(warning ? { warning } : {})
+  }
+}
+
+/**
+ * [custom] 씬별 캐릭터 프롬프트 — 씬에 인물을 넣어 두었으면 사이드바 캐릭터 대신 그 인물들로 보낸다.
+ * 위치(x·y)가 있는 인물이 하나라도 있으면 위치 지정(use_coords), 위치 없는 인물은 가운데.
+ */
+export function withSceneCharacters(request: GenerationRequest): GenerationRequest {
+  if (request.sceneId === undefined) return request
+  const chars = getSceneCharacters(request.sceneId)
+  if (chars.length === 0) return request
   return {
     ...request,
-    width: png.info.width,
-    height: png.info.height,
-    source: {
-      imageBase64: png.data.toString('base64'),
-      strength: config.strength,
-      noise: config.noise
-    }
+    characterPrompts: chars.map((c) => ({
+      prompt: c.prompt,
+      negativePrompt: c.negativePrompt,
+      enabled: true,
+      ...(c.x !== undefined && c.y !== undefined ? { center: { x: c.x, y: c.y } } : {})
+    })),
+    useCoords: chars.some((c) => c.x !== undefined && c.y !== undefined)
   }
 }

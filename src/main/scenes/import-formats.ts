@@ -1,4 +1,4 @@
-import type { SceneImg2Img } from '../../shared/types'
+import type { SceneCharacter, SceneImg2Img } from '../../shared/types'
 
 /** 씬 JSON 가져오기로 들어오는 씬 1개 (없는 필드는 저장할 때 기본값) */
 export interface ImportedScene {
@@ -21,6 +21,8 @@ export interface ImportedScene {
   references?: boolean
   /** [custom] 씬별 i2i — 객체면 그 그림을 원본으로 i2i, null이면 끄고 t2i로 (칸이 없으면 그대로) */
   img2img?: SceneImg2Img | null
+  /** [custom] 씬별 캐릭터 프롬프트 — 배열이면 그 인물들([]면 끄기), null이면 끄기 (칸이 없으면 그대로) */
+  characters?: SceneCharacter[]
 }
 
 type Obj = Record<string, unknown>
@@ -36,7 +38,8 @@ export const I2I_DEFAULT_NOISE = 0
 /**
  * [custom] 씬 JSON의 `img2img` 칸 — `{ source, strength, noise }`. source는 그림 경로나 씬 번호(숫자도 됨).
  * null·false = 끄기. 칸이 없거나 source가 비었으면 undefined (그대로 둔다).
- * strength 0.01~0.99 (기본 0.5), noise 0~0.99 (기본 0) — 소수 둘째 자리까지.
+ * strength 0.01~0.99 (기본 0.5, 마스크가 있으면 1까지), noise 0~0.99 (기본 0) — 소수 둘째 자리까지.
+ * mask = 인페인트 마스크 그림 경로 (흰색 = 다시 그릴 곳).
  */
 export function parseImg2Img(v: unknown): SceneImg2Img | null | undefined {
   if (v === null || v === false) return null
@@ -47,14 +50,50 @@ export function parseImg2Img(v: unknown): SceneImg2Img | null | undefined {
   const round = (n: number): number => Math.round(n * 100) / 100
   const strength = num(v.strength)
   const noise = num(v.noise)
+  const mask = str(v.mask)?.normalize('NFC').trim()
+  const top = mask ? 1 : 0.99
   return {
     source,
     strength:
       strength === undefined
         ? I2I_DEFAULT_STRENGTH
-        : Math.min(0.99, Math.max(0.01, round(strength))),
-    noise: noise === undefined ? I2I_DEFAULT_NOISE : Math.min(0.99, Math.max(0, round(noise)))
+        : Math.min(top, Math.max(0.01, round(strength))),
+    noise: noise === undefined ? I2I_DEFAULT_NOISE : Math.min(0.99, Math.max(0, round(noise))),
+    ...(mask ? { mask } : {})
   }
+}
+
+/** NAI 캐릭터 프롬프트 한도 */
+export const SCENE_CHARACTERS_MAX = 6
+const position = (n: number): number => Math.round(Math.min(1, Math.max(0, n)) * 1000) / 1000
+
+/**
+ * [custom] 씬 JSON의 `characters` 칸 — `[{ prompt, negativePrompt?, x?, y? }]` 최대 6명.
+ * null·[] = 끄기([]). 칸이 없으면 undefined (그대로). prompt가 빈 인물은 뺀다.
+ * x·y는 0~1(왼쪽 위가 0, 소수 셋째 자리까지). 둘 중 하나라도 없으면 위치 없음.
+ */
+export function parseCharacters(v: unknown): SceneCharacter[] | undefined {
+  if (v === null) return []
+  if (!Array.isArray(v)) return undefined
+  return v
+    .filter(isObj)
+    .map((c) => {
+      const prompt = str(c.prompt)?.trim() ?? ''
+      const x = num(c.x)
+      const y = num(c.y)
+      return {
+        prompt,
+        negativePrompt: str(c.negativePrompt)?.trim() ?? '',
+        ...(x !== undefined && y !== undefined
+          ? {
+              x: position(x),
+              y: position(y)
+            }
+          : {})
+      }
+    })
+    .filter((c) => c.prompt)
+    .slice(0, SCENE_CHARACTERS_MAX)
 }
 
 /**
@@ -95,7 +134,10 @@ export function parseSceneImport(raw: string): ImportedScene[] | null {
       ...(typeof s.transparent === 'boolean' ? { transparent: s.transparent } : {}), // [custom]
       ...(typeof s.autoNegative === 'boolean' ? { autoNegative: s.autoNegative } : {}), // [custom]
       ...(typeof s.references === 'boolean' ? { references: s.references } : {}), // [custom]
-      ...(parseImg2Img(s.img2img) !== undefined ? { img2img: parseImg2Img(s.img2img) } : {}) // [custom]
+      ...(parseImg2Img(s.img2img) !== undefined ? { img2img: parseImg2Img(s.img2img) } : {}), // [custom]
+      ...(parseCharacters(s.characters) !== undefined
+        ? { characters: parseCharacters(s.characters) }
+        : {}) // [custom]
     }))
   }
 

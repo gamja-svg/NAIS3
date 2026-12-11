@@ -25,6 +25,7 @@ import { changedTagRanges } from '../lib/custom-prompt-diff'
 import { useSceneBase } from '../lib/custom-scene-base'
 import { ChangedTagsNote } from './custom-changed-tags'
 import { SceneNegativePairs } from './custom-fragment-negative'
+import { SceneCharacters } from './custom-scene-characters'
 
 export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   const t = useT()
@@ -291,6 +292,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           )}
           {/* [custom] 뽑을 때 자동으로 붙는 네거 짝 + 이 씬에는 안 넣기 */}
           <SceneNegativePairs scene={scene} prompts={pairPrompts} negative={pairNegative} />
+          {/* [custom] 씬별 인물 — 캐릭터 프롬프트와 위치 */}
+          <SceneCharacters scene={scene} />
         </div>
 
         <div className="mt-4 mb-2 flex items-center gap-2 text-[12px] text-muted">

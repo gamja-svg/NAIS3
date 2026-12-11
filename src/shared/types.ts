@@ -139,6 +139,8 @@ export interface QueueItem {
   accountId?: string
   /** [custom] 동시 생성: 이 항목을 뽑는(뽑은) 계정 */
   laneAccountId?: string
+  /** [custom] 뽑기는 했지만 알려 둘 것 (예: 인페인트 마스크 크기를 원본에 맞춤) */
+  warning?: string
 }
 
 /** [custom] 여러 계정으로 동시 생성 설정 — target: 새 항목을 보낼 계정 (null = 자동) */
@@ -503,6 +505,16 @@ export interface Scene {
   referencesOff?: boolean
   /** [custom] 씬별 i2i — 있으면 이 그림을 원본으로 i2i 생성 (없으면 t2i) */
   img2img?: SceneImg2Img
+  /** [custom] 씬별 캐릭터 프롬프트 — 있으면 사이드바 캐릭터 대신 이 인물들로 보낸다 */
+  characters?: SceneCharacter[]
+}
+
+/** [custom] 씬별 캐릭터 프롬프트 한 명. x·y(0~1)가 없으면 위치는 NAI에 맡긴다 */
+export interface SceneCharacter {
+  prompt: string
+  negativePrompt: string
+  x?: number
+  y?: number
 }
 
 /**
@@ -513,6 +525,8 @@ export interface SceneImg2Img {
   source: string
   strength: number
   noise: number
+  /** 인페인트 마스크 그림의 절대 경로 — 흰색 = 다시 그릴 곳, 검은색 = 그대로 둘 곳 */
+  mask?: string
 }
 
 /** 씬 상세의 생성 이미지 (페이지네이션 단위) */
@@ -603,6 +617,12 @@ export interface WatchGenerationScene {
   tries: number
   /** 뽑힌 그림 파일 이름 */
   image?: string
+  /** 인페인트(마스크)로 뽑은 씬 */
+  inpaint?: boolean
+  /** 씬별 캐릭터 프롬프트로 보낸 인물 수 */
+  characters?: number
+  /** 뽑기는 했지만 알려 둘 것 */
+  warning?: string
 }
 
 /** [custom] 감시 폴더 자동 생성의 진행·결과 — 결과 파일의 `generation` */
@@ -1254,6 +1274,8 @@ export interface IpcInvokeMap {
   }
   /** [custom] 씬별 투명 배경 켜기·끄기 */
   'custom:sceneTransparent': { req: { id: number; on: boolean }; res: void }
+  /** [custom] 씬별 캐릭터 프롬프트 넣기 ([]면 끄기) */
+  'custom:sceneCharacters': { req: { id: number; characters: SceneCharacter[] }; res: void }
   /** [custom] 미생성인 씬이 바뀌기 전 내용 — 바뀐 태그를 노랗게 칠하는 기준 (없으면 null) */
   'custom:sceneBase': {
     req: { id: number }

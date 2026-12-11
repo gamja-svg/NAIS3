@@ -51,6 +51,41 @@ describe('custom: watch-folder auto generation tracking', () => {
     expect(q.reports.at(-1)?.done).toBe(true)
   })
 
+  it('notes inpaint, the character count and a warning for each scene', async () => {
+    const q = fakeQueue(['done', 'done'])
+    const enqueue = q.deps.enqueue
+    let first = true
+    const deps = {
+      ...q.deps,
+      // 첫 그림에는 알려 둘 것(마스크 크기 맞춤)이 붙는다
+      status: async () => {
+        const { items } = await q.deps.status()
+        if (first && items[0]) items[0].warning = '마스크 크기를 맞춤'
+        first = false
+        return { items }
+      },
+      enqueue
+    }
+    const result = await runWatchGeneration(
+      [
+        { scene: 'D2', request: REQ, inpaint: true },
+        { scene: '58', request: REQ, characters: 3 }
+      ],
+      deps
+    )
+    expect(result.scenes).toEqual([
+      {
+        scene: 'D2',
+        state: 'generated',
+        tries: 1,
+        image: 'q1.png',
+        inpaint: true,
+        warning: '마스크 크기를 맞춤'
+      },
+      { scene: '58', state: 'generated', tries: 1, image: 'q2.png', characters: 3 }
+    ])
+  })
+
   it('books a failed scene again', async () => {
     const q = fakeQueue(['failed', 'done', 'done'])
     const result = await runWatchGeneration(jobs('1', '2'), q.deps)

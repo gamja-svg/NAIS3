@@ -11,6 +11,7 @@ import type { MessageId } from '@shared/i18n'
 import type {
   GenerationRequest,
   Scene,
+  SceneCharacter,
   SceneCast,
   SceneImage,
   ScenePreset,
@@ -161,6 +162,8 @@ interface ScenesState {
   setMemo: (id: number, memo: string) => Promise<void>
   /** [custom] 씬별 투명 배경 켜기·끄기 */
   setTransparent: (id: number, on: boolean) => Promise<void>
+  /** [custom] 씬별 인물 ([]면 끄기) */
+  setCharacters: (id: number, characters: SceneCharacter[]) => Promise<void>
   /** [custom] 씬별 레퍼런스 끄기·켜기 */
   setReferencesOff: (id: number, off: boolean) => Promise<void>
 }
@@ -739,6 +742,15 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     await window.nais.invoke('custom:sceneTransparent', { id, on })
   },
 
+  setCharacters: async (id, characters) => {
+    set((st) => ({
+      scenes: st.scenes.map((s) =>
+        s.id === id ? { ...s, characters: characters.length > 0 ? characters : undefined } : s
+      )
+    }))
+    await window.nais.invoke('custom:sceneCharacters', { id, characters })
+  },
+
   setReferencesOff: async (id, off) => {
     set((st) => ({
       scenes: st.scenes.map((s) => (s.id === id ? { ...s, referencesOff: off || undefined } : s))
@@ -880,7 +892,10 @@ async function autoGenerateWatched(
       .filter((scene) => wanted.has(scene.id))
       .map((scene) => ({
         scene: scene.name,
-        request: { ...applySceneRequest(base, scene), seed: sceneSeed(0) }
+        request: { ...applySceneRequest(base, scene), seed: sceneSeed(0) },
+        // [custom] 결과 파일에 인페인트·인물 수를 같이 적는다
+        ...(scene.img2img?.mask ? { inpaint: true } : {}),
+        ...(scene.characters?.length ? { characters: scene.characters.length } : {})
       }))
     if (jobs.length > 0) toast(t('ui.customWatchAutoGenStartedValue', jobs.length), 'info')
     const done = await runWatchGeneration(jobs, {

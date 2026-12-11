@@ -290,7 +290,7 @@ export const ZH_CN = {
     '尚未设置封面集默认文件夹。请先在场景列表中用“保存封面集”选择，或在请求中填写 "to" 文件夹。',
   'ui.customRequestBadJson': '请求文件不是有效的 JSON',
   'ui.customRequestUnknownAction':
-    '未知请求（"action" 只能是 "exportTopSet"、"autoGenerate"、"fragments"、"sortScenes"、"deleteScenes"、"renameScenes"、"censorModel" 或 "autoCensor"）',
+    '未知请求（"action" 只能是 "exportTopSet"、"autoGenerate"、"fragments"、"sortScenes"、"deleteScenes"、"renameScenes"、"censorModel"、"autoCensor" 或 "contactSheet"）',
   'ui.customRequestNoPreset': '请求中没有预设名称',
   'ui.customRequestNoScenes': '请求中没有场景列表',
   'ui.customRequestSceneNotFoundValue': '{0}：找不到场景',
@@ -373,6 +373,10 @@ export const ZH_CN = {
   'ui.customAutoCensorPendingCountValue': '未确认 {0}',
   'ui.customAutoCensorShowOnlyValue':
     '只显示自动涂色未确认的场景（{0}）— 检查模式也只在这些场景间切换',
+  'ui.customContactSheetEmpty': '无',
+  'ui.customContactSheetNoScenes': '没有可汇总的场景',
+  'ui.customContactSheetBadRangeValue': 'range 格式错误：{0}（例：101-250）',
+  'ui.customContactSheetBadSinceValue': '无法读取 since 时间：{0}',
   'ui.customAutoCensorBadModelValue': '此模型不能用于一键打码（输出 {0}）',
   'ui.customAutoCensorNoModelFileValue': '找不到模型文件 (.onnx)：{0}',
   'ui.customAutoCensorNoModel': '请先选择一键打码模型文件 (.onnx)',

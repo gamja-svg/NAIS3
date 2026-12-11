@@ -9,6 +9,7 @@ import { getPresetName, listPresets, listScenes, sortPresetScenesByNumber } from
 import { parseFragmentRequest, runFragmentRequest } from './fragment-request'
 import { runSceneRequest } from './scene-request'
 import { runCensorRequest } from './censor-request'
+import { runContactSheetRequest } from './contact-sheet'
 import sharp from '../sharp'
 
 /**
@@ -366,7 +367,9 @@ export async function runWatchRequest(
   let censorRequest = false
   if (body && typeof body !== 'string' && fragments === null && !sorting && !sceneRequest) {
     try {
-      censorRequest = await runCensorRequest(body, event, path)
+      censorRequest =
+        (await runCensorRequest(body, event, path)) ||
+        (await runContactSheetRequest(body, event, path))
     } catch (e) {
       censorRequest = true
       event.errors.push(e instanceof Error ? e.message : String(e))
@@ -427,6 +430,8 @@ export async function runWatchRequest(
       JSON.stringify(
         {
           ...event,
+          // 모아보기 결과는 맨 위에도 둔다 (sheets · tiles · missing · refOn · refCheck)
+          ...(event.contactSheet ?? {}),
           ...(fragmentItems ? { fragmentItems } : {}),
           finishedAt: new Date().toISOString()
         },

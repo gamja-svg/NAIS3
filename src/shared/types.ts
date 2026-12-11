@@ -770,6 +770,25 @@ export interface WatchRequestEvent {
   censorModel?: string
   /** `"action": "autoCensor"` 요청으로 돌린 전체 딸깍 결과 */
   autoCensor?: AutoCensorSummary
+  /** `"action": "contactSheet"` 요청으로 만든 모아보기 */
+  contactSheet?: {
+    preset: string
+    pick: 'latest' | 'top'
+    /** 만든 jpg 경로 */
+    sheets: string[]
+    /** 칸마다 실제로 넣은 그림 */
+    tiles: { scene: string; file: string; mtime: string }[]
+    /** 그림이 없는 씬 (회색 칸) */
+    missing: string[]
+    /** 레퍼런스(director_reference_descriptions)를 켜고 뽑은 그림의 씬 */
+    refOn: string[]
+    /** 레퍼런스 여부를 읽었는지 — 넣은 그림의 보낸 요청을 하나도 못 읽으면 false */
+    refCheck: boolean
+    /** 보낸 요청을 못 읽은 씬 */
+    refUnknown?: string[]
+    /** 씬 번호 글씨를 못 넣었으면 false */
+    labels?: false
+  }
   /** `"action": "fragments"` 요청의 결과 — 조각 내용 자체는 결과 파일의 fragmentItems에만 담는다 */
   fragments?: FragmentRequestOutcome
 }

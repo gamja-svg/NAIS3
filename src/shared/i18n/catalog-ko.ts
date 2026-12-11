@@ -295,7 +295,7 @@ export const KO = {
     '대표 세트 기본 폴더가 정해져 있지 않습니다. 씬 목록의 대표 세트 받기로 먼저 고르거나 요청에 "to" 폴더를 적어 주세요.',
   'ui.customRequestBadJson': '요청 파일을 읽을 수 없습니다 (JSON 형식이 아님)',
   'ui.customRequestUnknownAction':
-    '알 수 없는 요청입니다 ("action"은 "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes", "censorModel", "autoCensor" 중 하나)',
+    '알 수 없는 요청입니다 ("action"은 "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes", "censorModel", "autoCensor", "contactSheet" 중 하나)',
   'ui.customRequestNoPreset': '요청에 프리셋 이름이 없습니다',
   'ui.customRequestNoScenes': '요청에 씬 목록이 없습니다',
   'ui.customRequestSceneNotFoundValue': '{0}: 씬을 찾을 수 없습니다',
@@ -386,6 +386,10 @@ export const KO = {
   'ui.customAutoCensorPendingCountValue': '확인 전 {0}',
   'ui.customAutoCensorShowOnlyValue':
     '딸깍 자동칠 중 확인 전인 씬만 보기 ({0}) — 검수 모드도 그 씬들만 넘깁니다',
+  'ui.customContactSheetEmpty': '없음',
+  'ui.customContactSheetNoScenes': '모아볼 씬이 없습니다',
+  'ui.customContactSheetBadRangeValue': 'range 형식이 틀렸습니다: {0} (예: 101-250)',
+  'ui.customContactSheetBadSinceValue': 'since 시각을 읽을 수 없습니다: {0}',
   'ui.customAutoCensorBadModelValue': '딸깍에 쓸 수 없는 모델입니다 (출력 {0})',
   'ui.customAutoCensorNoModelFileValue': '모델 파일(.onnx)을 찾을 수 없습니다: {0}',
   'ui.customAutoCensorNoModel': '딸깍 모델 파일(.onnx)을 먼저 골라 주세요',

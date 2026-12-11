@@ -300,7 +300,7 @@ export const EN = {
     'No default cover set folder. Choose one with Save cover set in the scene list, or put a "to" folder in the request.',
   'ui.customRequestBadJson': 'The request file is not valid JSON',
   'ui.customRequestUnknownAction':
-    'Unknown request ("action" must be "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes", "censorModel" or "autoCensor")',
+    'Unknown request ("action" must be "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes", "censorModel", "autoCensor" or "contactSheet")',
   'ui.customRequestNoPreset': 'The request names no preset',
   'ui.customRequestNoScenes': 'The request has no scene list',
   'ui.customRequestSceneNotFoundValue': '{0}: scene not found',
@@ -392,6 +392,10 @@ export const EN = {
   'ui.customAutoCensorPendingCountValue': 'Unchecked {0}',
   'ui.customAutoCensorShowOnlyValue':
     'Show only scenes with unchecked auto paint ({0}) — review mode steps through them only',
+  'ui.customContactSheetEmpty': 'None',
+  'ui.customContactSheetNoScenes': 'No scenes to put on the sheet',
+  'ui.customContactSheetBadRangeValue': 'Invalid range: {0} (e.g. 101-250)',
+  'ui.customContactSheetBadSinceValue': 'Cannot read the since time: {0}',
   'ui.customAutoCensorBadModelValue': 'This model cannot be used for auto censor (output {0})',
   'ui.customAutoCensorNoModelFileValue': 'Model file (.onnx) not found: {0}',
   'ui.customAutoCensorNoModel': 'Choose the auto censor model file (.onnx) first',

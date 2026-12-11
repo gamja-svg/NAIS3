@@ -330,6 +330,12 @@ export const KO = {
   'ui.customSceneMemoEdit': '메모…',
   'ui.customSceneReferencesOff': '레퍼런스 끄기',
   'ui.customSceneReferencesOn': '레퍼런스 켜기',
+  'ui.customSceneI2iBadge': 'i2i',
+  'ui.customSceneI2iHintValue': 'i2i 원본: {0} · 강도 {1} · 노이즈 {2}',
+  'ui.customSceneI2iNoSceneValue': 'i2i 원본 씬이 없습니다: {0}',
+  'ui.customSceneI2iNoImageValue': 'i2i 원본 씬에 그림이 없습니다: {0} — 그 씬을 먼저 뽑아 주세요',
+  'ui.customSceneI2iFileMissingValue': 'i2i 원본 그림 파일이 없습니다: {0}',
+  'ui.customSceneI2iBadImageValue': 'i2i 원본 그림을 읽을 수 없습니다: {0}',
   'ui.customSceneReferencesOffBadge': '레퍼 끔',
   'ui.customSceneReferencesOffHint':
     '이 씬은 정밀 레퍼런스를 보내지 않습니다 (레퍼런스 비용도 들지 않음).',

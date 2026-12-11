@@ -17,6 +17,7 @@ import {
   FolderArchive,
   FolderOpen,
   ImageOff,
+  ImagePlus,
   Loader2,
   Minus,
   MoreVertical,
@@ -1396,6 +1397,20 @@ const SceneCard = memo(function SceneCard({
                     title={t('ui.customSceneReferencesOffHint')}
                   >
                     <ImageOff size={10} /> {t('ui.customSceneReferencesOffBadge')}
+                  </div>
+                )}
+                {/* [custom] 씬별 i2i 표시 */}
+                {scene.img2img && (
+                  <div
+                    className="mt-0.5 flex w-fit items-center gap-1 rounded bg-sky-600/90 px-1 text-[10.5px] font-medium leading-4 text-white"
+                    title={t(
+                      'ui.customSceneI2iHintValue',
+                      scene.img2img.source,
+                      String(scene.img2img.strength),
+                      String(scene.img2img.noise)
+                    )}
+                  >
+                    <ImagePlus size={10} /> {t('ui.customSceneI2iBadge')}
                   </div>
                 )}
                 {/* [custom] 씬 메모 — 어떤 장면인지 한눈에 */}

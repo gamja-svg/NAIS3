@@ -1,3 +1,5 @@
+import type { SceneImg2Img } from '../../shared/types'
+
 /** 씬 JSON 가져오기로 들어오는 씬 1개 (없는 필드는 저장할 때 기본값) */
 export interface ImportedScene {
   name?: string
@@ -17,6 +19,8 @@ export interface ImportedScene {
   autoNegative?: boolean
   /** [custom] 정밀 레퍼런스 — false면 이 씬은 레퍼런스를 보내지 않고 true면 다시 보낸다 (칸이 없으면 그대로) */
   references?: boolean
+  /** [custom] 씬별 i2i — 객체면 그 그림을 원본으로 i2i, null이면 끄고 t2i로 (칸이 없으면 그대로) */
+  img2img?: SceneImg2Img | null
 }
 
 type Obj = Record<string, unknown>
@@ -25,6 +29,33 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
 const num = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined
+
+export const I2I_DEFAULT_STRENGTH = 0.5
+export const I2I_DEFAULT_NOISE = 0
+
+/**
+ * [custom] 씬 JSON의 `img2img` 칸 — `{ source, strength, noise }`. source는 그림 경로나 씬 번호(숫자도 됨).
+ * null·false = 끄기. 칸이 없거나 source가 비었으면 undefined (그대로 둔다).
+ * strength 0.01~0.99 (기본 0.5), noise 0~0.99 (기본 0) — 소수 둘째 자리까지.
+ */
+export function parseImg2Img(v: unknown): SceneImg2Img | null | undefined {
+  if (v === null || v === false) return null
+  if (!isObj(v)) return undefined
+  const raw = typeof v.source === 'number' ? String(v.source) : str(v.source)
+  const source = raw?.normalize('NFC').trim()
+  if (!source) return undefined
+  const round = (n: number): number => Math.round(n * 100) / 100
+  const strength = num(v.strength)
+  const noise = num(v.noise)
+  return {
+    source,
+    strength:
+      strength === undefined
+        ? I2I_DEFAULT_STRENGTH
+        : Math.min(0.99, Math.max(0.01, round(strength))),
+    noise: noise === undefined ? I2I_DEFAULT_NOISE : Math.min(0.99, Math.max(0, round(noise)))
+  }
+}
 
 /**
  * 씬 JSON을 해석한다 — NAIS2 `importPreset`이 받던 형식을 모두 받는다.
@@ -63,7 +94,8 @@ export function parseSceneImport(raw: string): ImportedScene[] | null {
       ...(str(s.memo) !== undefined ? { memo: str(s.memo) } : {}), // [custom]
       ...(typeof s.transparent === 'boolean' ? { transparent: s.transparent } : {}), // [custom]
       ...(typeof s.autoNegative === 'boolean' ? { autoNegative: s.autoNegative } : {}), // [custom]
-      ...(typeof s.references === 'boolean' ? { references: s.references } : {}) // [custom]
+      ...(typeof s.references === 'boolean' ? { references: s.references } : {}), // [custom]
+      ...(parseImg2Img(s.img2img) !== undefined ? { img2img: parseImg2Img(s.img2img) } : {}) // [custom]
     }))
   }
 

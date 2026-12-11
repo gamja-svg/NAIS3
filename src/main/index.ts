@@ -39,6 +39,7 @@ import { prepareCharRefs, prepareVibes } from './refs/prepare'
 import { referencesSentFor } from '../shared/precise-reference'
 import { GenerationQueue } from './queue/generation-queue'
 import { laneSelection, parallelLanes, parallelTarget, refreshLaneBalance } from './custom/parallel'
+import { withSceneImg2Img } from './custom/scene-i2i'
 import { guardClaudeChatGuest } from './custom/claude-chat'
 import { withFragmentNegatives } from './custom/fragment-negatives'
 import { getPresetName, getScene, isSceneReferencesOff, isSceneTransparent } from './scenes/repo'
@@ -200,13 +201,15 @@ const startup = app.whenReady().then(async () => {
 
   // 생성 파이프라인: 큐 → 조각/와일드카드 치환 → 바이브/캐릭레퍼 준비 → 스트리밍 생성 → 저장
   const queue = new GenerationQueue(async (rawRequest, id, signal, laneAccountId) => {
+    // [custom] 씬별 i2i — 원본 그림을 실은 요청 (Anlas 계산도 i2i 기준). 씬 id는 계속 rawRequest에서 읽는다
+    const sceneRequest = await withSceneImg2Img(rawRequest, (sid) => queue.sceneState(sid), signal)
     const selection = laneAccountId
-      ? await laneSelection(laneAccountId, rawRequest) // [custom] 동시 생성: 정해진 계정 (못 뽑으면 쉼)
-      : await previewNaiAccountForGeneration(requestUsesV5Usage(rawRequest))
+      ? await laneSelection(laneAccountId, sceneRequest) // [custom] 동시 생성: 정해진 계정 (못 뽑으면 쉼)
+      : await previewNaiAccountForGeneration(requestUsesV5Usage(sceneRequest))
     if (!selection) throw new Error(t('ui.naiTokenIsNotConfigured'))
     // 무료 범위 지킴이 — 바이브 인코딩을 포함해 Anlas가 드는 요청은 보내기 전에 막는다.
     // 막히면 계정 자동 전환도 반영하지 않는다
-    await enforceGenerationGuard(rawRequest, selection.account, selection.balance)
+    await enforceGenerationGuard(sceneRequest, selection.account, selection.balance)
     commitNaiAccountSelection(selection)
     const token = selection.account.token
     if (selection.rotated) {
@@ -228,7 +231,7 @@ const startup = app.whenReady().then(async () => {
     // 주석 제거가 반드시 먼저 — 주석 줄이 조각을 소모하거나(순차 카운터),
     // 와일드카드 처리의 재조립이 개행을 지워 주석 범위가 전체로 번지는 것 방지 (NAIS2와 동일 순서)
     // [custom] 네거 짝 — 프롬프트에 쓰인 조각의 네거 조각을 네거티브에 붙인 뒤 치환한다
-    let request = preprocessRequest(withFragmentNegatives(rawRequest), fragmentSource())
+    let request = preprocessRequest(withFragmentNegatives(sceneRequest), fragmentSource())
     // [custom] 씬별 투명 배경 — 켠 씬은 사이드바 설정이 꺼져 있어도 투명 배경으로 (V5가 아니면 payload가 무시)
     if (rawRequest.sceneId !== undefined && isSceneTransparent(rawRequest.sceneId))
       request = { ...request, transparentBackground: true }

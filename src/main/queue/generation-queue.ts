@@ -193,6 +193,23 @@ export class GenerationQueue extends EventEmitter {
     else if (detached) this.emitChanged()
   }
 
+  /**
+   * [custom] 그 씬을 지금 뽑는 중이면 'generating', 기다리는 항목만 있으면 'pending', 없으면 null.
+   * parallel: 동시 생성(계정 2개 이상) 중인지 — 기다리는 항목을 다른 계정이 먼저 뽑을 수 있다.
+   */
+  sceneState(sceneId: number): { state: 'generating' | 'pending' | null; parallel: boolean } {
+    let state: 'generating' | 'pending' | null = null
+    for (const item of this.items.values()) {
+      if (item.request.sceneId !== sceneId) continue
+      if (item.state === 'generating') {
+        state = 'generating'
+        break
+      }
+      if (item.state === 'pending') state = 'pending'
+    }
+    return { state, parallel: this.activeLanes() !== null }
+  }
+
   setDelayMs(ms: number, randomization?: GenerationDelayRandomization): void {
     this.delayMs = normalizeDelayMs(ms)
     if (randomization) this.delayRandomization = normalizeDelayRandomization(randomization)

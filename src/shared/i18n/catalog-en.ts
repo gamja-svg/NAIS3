@@ -336,6 +336,13 @@ export const EN = {
   'ui.customSceneMemoEdit': 'Memo…',
   'ui.customSceneReferencesOff': 'Turn off references',
   'ui.customSceneReferencesOn': 'Turn on references',
+  'ui.customSceneI2iBadge': 'i2i',
+  'ui.customSceneI2iHintValue': 'i2i source: {0} · strength {1} · noise {2}',
+  'ui.customSceneI2iNoSceneValue': 'i2i source scene not found: {0}',
+  'ui.customSceneI2iNoImageValue':
+    'The i2i source scene has no image: {0} — generate that scene first',
+  'ui.customSceneI2iFileMissingValue': 'i2i source image file not found: {0}',
+  'ui.customSceneI2iBadImageValue': 'Cannot read the i2i source image: {0}',
   'ui.customSceneReferencesOffBadge': 'Refs off',
   'ui.customSceneReferencesOffHint':
     'This scene sends no Precise Reference (and pays no reference cost).',

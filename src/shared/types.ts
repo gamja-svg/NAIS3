@@ -501,6 +501,18 @@ export interface Scene {
   transparent?: boolean
   /** [custom] 씬별 레퍼런스 끄기 — 켜면 이 씬은 정밀 레퍼런스를 보내지 않는다 */
   referencesOff?: boolean
+  /** [custom] 씬별 i2i — 있으면 이 그림을 원본으로 i2i 생성 (없으면 t2i) */
+  img2img?: SceneImg2Img
+}
+
+/**
+ * [custom] 씬별 i2i 설정. source = 원본 그림의 절대 경로, 또는 같은 프리셋의 씬 이름(번호) —
+ * 씬이면 그 씬의 대표 그림(카드 맨 앞)을 생성할 때 읽는다.
+ */
+export interface SceneImg2Img {
+  source: string
+  strength: number
+  noise: number
 }
 
 /** 씬 상세의 생성 이미지 (페이지네이션 단위) */

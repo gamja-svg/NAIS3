@@ -280,6 +280,9 @@ async function shapePng(c: Candidate, win: Win): Promise<CensorPickResult['shape
   }
 }
 
+/** 콕 찍기가 처음 칠할 모양의 최대 넓이 (그림 넓이 대비) */
+export const AUTO_PICK_SHARE = 0.03
+
 /** 그림(path)의 (x, y) 자리에 있는 것의 모양 후보들 — 작은 것부터, pick = 처음 칠할 것 */
 export async function pickShape(
   deps: SamDeps,
@@ -308,6 +311,8 @@ export async function pickShape(
     win = pickWindow(pic.width, pic.height, px, py, 768)
     found = await candidatesIn(s, pic, win, px, py)
   }
-  const { list, pick } = chooseCandidates(found, 0.5 * pic.width * pic.height)
+  const area = pic.width * pic.height
+  // 처음 칠할 것은 그림의 3%까지 — 몸통·배경 같은 큰 후보는 `크게`로만
+  const { list, pick } = chooseCandidates(found, 0.5 * area, AUTO_PICK_SHARE * area)
   return { shapes: await Promise.all(list.map((c) => shapePng(c, win))), pick }
 }

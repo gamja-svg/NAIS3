@@ -158,23 +158,34 @@ function overlap(a: Mask, b: Mask): number {
   return n
 }
 
+/** 큰 후보로 넘어가려면 점수가 이만큼은 더 높아야 한다 — 비슷하면 작은 쪽 */
+export const PICK_SCORE_MARGIN = 0.05
+
 /**
  * 콕 찍은 자리의 후보를 작은 것부터 늘어놓고(거의 같은 것은 하나만), 처음 보여 줄 것을 고른다.
  * limit = 그림 넓이의 절반 — 그보다 넓은 것은 배경이다.
+ * autoLimit = 처음 칠할 것의 최대 넓이 (그림의 3% 정도) — 더 큰 후보는 목록에만 남아 `크게`로 고른다.
+ * 처음 칠할 것: 모양이 꽉 찬 후보 중 가장 작은 것에서 시작해, 더 큰 후보의 점수가
+ * PICK_SCORE_MARGIN 넘게 높을 때만 그쪽으로 넘어간다.
  */
 export function chooseCandidates(
   cands: Candidate[],
-  limit: number
+  limit: number,
+  autoLimit = Infinity
 ): { list: Candidate[]; pick: number } {
   const sized = cands.filter((c) => c.area >= 12 && c.area <= limit).sort((a, b) => a.area - b.area)
   const list: Candidate[] = []
   for (const c of sized)
     if (!list.some((u) => overlap(c.mask, u.mask) >= 0.92 * Math.max(c.area, u.area))) list.push(c)
   if (list.length === 0) return { list, pick: 0 }
-  const solid = list.map((_, i) => i).filter((i) => list[i].solidity >= 0.5)
-  const pool = solid.length > 0 ? solid : list.map((_, i) => i)
+  const all = list.map((_, i) => i)
+  const solid = all.filter((i) => list[i].solidity >= 0.5)
+  const shaped = solid.length > 0 ? solid : all
+  const small = shaped.filter((i) => list[i].area <= autoLimit)
+  // 작은 후보가 하나도 없으면 그중 가장 작은 것 하나만
+  const pool = small.length > 0 ? small : [shaped[0]]
   let pick = pool[0]
-  for (const i of pool) if (list[i].score > list[pick].score) pick = i
+  for (const i of pool) if (list[i].score > list[pick].score + PICK_SCORE_MARGIN) pick = i
   return { list, pick }
 }
 

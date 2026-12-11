@@ -68,6 +68,22 @@ describe('custom: censor shape', () => {
     expect(chooseCandidates([], 100)).toEqual({ list: [], pick: 0 })
   })
 
+  it('paints the small shape first unless a bigger one scores clearly higher, and never a huge one', () => {
+    const small = cand(disc(64, 32, 32, 6), 0.9)
+    const mid = cand(disc(64, 32, 32, 12), 0.93) // 점수가 조금 높을 뿐 — 작은 것
+    const body = cand(disc(64, 32, 32, 24), 0.99) // 크기 제한(3%)보다 크다
+    const picked = chooseCandidates([body, mid, small], 0.5 * 64 * 64, 0.15 * 64 * 64)
+    expect(picked.list.map((c) => c.area)).toEqual([small.area, mid.area, body.area]) // 목록에는 남는다
+    expect(picked.list[picked.pick]).toBe(small)
+    // 점수가 확실히 높으면 큰 쪽
+    const clear = cand(disc(64, 32, 32, 12), 0.97)
+    const second = chooseCandidates([small, clear, body], 0.5 * 64 * 64, 0.15 * 64 * 64)
+    expect(second.list[second.pick]).toBe(clear)
+    // 다 크면 가장 작은 것
+    const onlyBig = chooseCandidates([body, cand(disc(64, 32, 32, 28), 0.99)], 0.5 * 64 * 64, 100)
+    expect(onlyBig.list[onlyBig.pick]).toBe(body)
+  })
+
   it('crops a window around the point, clamped to the picture', () => {
     expect(pickWindow(832, 1216, 400, 600, 384)).toEqual([208, 408, 592, 792])
     expect(pickWindow(832, 1216, 10, 1210, 384)).toEqual([0, 832, 384, 1216])

@@ -78,7 +78,17 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   )
   const sentinelRef = useRef<HTMLDivElement>(null)
   const [cols, setCols] = useState(3)
-  const [lightboxIdx, setLightboxIdx] = useState(-1)
+  // [upstream 1.0.35] 인덱스가 아닌 경로로 추적 — 생성이 끝나 목록이 다시 읽혀도 보던 그림이 밀리지 않게
+  const [lightboxPath, setLightboxPath] = useState<string | null>(null)
+  const lightboxIdx = lightboxPath ? images.findIndex((i) => i.filePath === lightboxPath) : -1
+  const setLightboxIdx = (i: number): void => setLightboxPath(images[i]?.filePath ?? null)
+  // 보던 그림이 목록에서 빠지면(삭제·새로고침) 닫힌 상태로 정리 — 나중에 다시 로드돼도 저절로 열리지 않게
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (lightboxPath && lightboxIdx < 0 && !imagesLoading) setLightboxPath(null)
+  }, [lightboxPath, lightboxIdx, imagesLoading])
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => setLightboxPath(null), [scene.id])
 
   // F1 튐 방지: 스트리밍 마지막 프레임을 붙들었다가 완성본이 로드되면 교체.
   // 스트리밍 시작 시점의 최상단 이미지 id를 기록 → 그와 다른 새 이미지가 로드되면 프레임 해제.
@@ -442,7 +452,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           filePaths={images.map((i) => i.filePath)}
           index={lightboxIdx}
           onIndex={setLightboxIdx}
-          onClose={() => setLightboxIdx(-1)}
+          onClose={() => setLightboxPath(null)}
         />
       )}
     </div>

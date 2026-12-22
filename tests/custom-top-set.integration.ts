@@ -505,3 +505,115 @@ describe('custom: cover set request files', () => {
     expect(listScenes(preset).map((s) => s.name)).toEqual(['002', '003', '004', '메모'])
   })
 })
+
+describe('custom: scene requests for marks and covers', () => {
+  const watch = (): string => {
+    const dir = join(environment.directory, 'watch')
+    mkdirSync(dir, { recursive: true })
+    return dir
+  }
+  const request = async (name: string, body: unknown): Promise<Record<string, unknown>> => {
+    writeFileSync(join(watch(), name), JSON.stringify(body))
+    await runWatchRequest(watch(), name)
+    return JSON.parse(
+      readFileSync(join(watch(), name.replace('.request.json', '.result.json')), 'utf-8')
+    )
+  }
+  const mark = (sceneId: number): void => {
+    getDb()
+      .prepare(
+        `INSERT INTO custom_scene_marks (scene_id, changed_at, acked) VALUES (?, datetime('now', '+1 hour'), 0)
+         ON CONFLICT(scene_id) DO UPDATE SET changed_at = excluded.changed_at, acked = 0`
+      )
+      .run(sceneId)
+  }
+
+  it('clears the changed mark on generated scenes only, by list, range or the whole preset', async () => {
+    const preset = createPreset('표시')
+    const ids = ['101', '102', '103', '104b'].map((n) => createScene(preset, n))
+    for (const id of ids.slice(0, 3)) addImage(id, 'x')
+    listScenes(preset) // 표 만들기
+    for (const id of ids) mark(id)
+    const pending = (): string[] =>
+      listScenes(preset)
+        .filter((s) => s.pending)
+        .map((s) => s.name)
+    expect(pending()).toEqual(['101', '102', '103', '104b'])
+
+    const one = await request('a.request.json', {
+      action: 'clearChanged',
+      preset: '표시',
+      scenes: ['101', '없음']
+    })
+    expect(one.cleared).toEqual({
+      preset: '표시',
+      scenes: ['101'],
+      notGenerated: [],
+      missing: ['없음']
+    })
+    expect(pending()).toEqual(['102', '103', '104b'])
+    const range = await request('b.request.json', {
+      action: 'clearChanged',
+      preset: '표시',
+      range: '102-102'
+    })
+    expect((range.cleared as { scenes: string[] }).scenes).toEqual(['102'])
+    const all = await request('c.request.json', { action: 'clearChanged', preset: '표시' })
+    expect(all.cleared).toEqual({
+      preset: '표시',
+      scenes: ['103'],
+      notGenerated: ['104b'],
+      missing: []
+    })
+    expect(pending()).toEqual(['104b']) // 한 번도 안 뽑은 씬은 그대로
+  })
+
+  it('sets the cover by file name and turns off the other favorites of that scene', async () => {
+    const preset = createPreset('대표')
+    const scene = createScene(preset, '90')
+    const first = addImage(scene, 'one', true)
+    const third = addImage(scene, 'three')
+    addImage(scene, 'four')
+    const stem = (p: string): string =>
+      p
+        .split(/[\\/]/)
+        .pop()!
+        .replace(/\.png$/, '')
+    expect(listScenes(preset)[0].thumbnailPath).toBe(first)
+    const result = await request('cover.request.json', {
+      action: 'setCover',
+      preset: '대표',
+      covers: { '90': stem(third), '91': 'x' }
+    })
+    expect((result.covers as { set: unknown[] }).set).toEqual([
+      { scene: '90', file: `${stem(third)}.png` }
+    ])
+    expect((result.covers as { missing: string[] }).missing).toEqual(['91'])
+    expect(result.ok).toBe(false)
+    expect(listScenes(preset)[0].thumbnailPath).toBe(third)
+    const favorites = getDb()
+      .prepare('SELECT COUNT(*) AS n FROM images WHERE scene_id = ? AND favorite = 1')
+      .get(scene) as { n: number }
+    expect(favorites.n).toBe(1)
+    // 확장자까지 적어도 된다
+    await request('cover2.request.json', {
+      action: 'setCover',
+      preset: '대표',
+      covers: { '90': `${stem(first)}.PNG` }
+    })
+    expect(listScenes(preset)[0].thumbnailPath).toBe(first)
+  })
+
+  it('names the changed and image-less scenes in the cover set export', async () => {
+    const preset = createPreset('이름')
+    const a = createScene(preset, 'a')
+    createScene(preset, 'b')
+    addImage(a, 'x')
+    listScenes(preset)
+    mark(a)
+    const result = await exportTopSet(preset, join(environment.directory, 'out2'), { trash })
+    expect(result.pendingScenes).toEqual(['a'])
+    expect(result.noImageScenes).toEqual(['b'])
+    expect(result.autoPaintScenes).toEqual([])
+  })
+})

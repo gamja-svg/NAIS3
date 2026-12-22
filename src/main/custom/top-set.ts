@@ -9,6 +9,7 @@ import { getPresetName, listPresets, listScenes, sortPresetScenesByNumber } from
 import { parseFragmentRequest, runFragmentRequest } from './fragment-request'
 import { runSceneRequest } from './scene-request'
 import { runCensorRequest } from './censor-request'
+import { markAutoCensored } from './censor'
 import { runContactSheetRequest } from './contact-sheet'
 import sharp from '../sharp'
 
@@ -92,19 +93,24 @@ interface TopSetFile {
   /** WebP로 바꿔 받는다 */
   convert: boolean
   pending: boolean
+  /** [custom] 씬 이름·확인 전 자동칠 */
+  scene: string
+  auto: boolean
 }
 
 /** 받을 그림 목록 — 프리셋의 씬 순서대로, 이름이 겹치면 (2)·(3) (Windows는 대소문자를 가리지 않는다) */
 function topSetFiles(
   presetId: number,
   format: TopSetFormat
-): { files: TopSetFile[]; noImage: number } {
+): { files: TopSetFile[]; noImage: number; noImageScenes: string[] } {
   const used = new Set<string>()
   const files: TopSetFile[] = []
   let noImage = 0
-  for (const scene of listScenes(presetId)) {
+  const noImageScenes: string[] = []
+  for (const scene of markAutoCensored(listScenes(presetId))) {
     if (!scene.thumbnailPath) {
       noImage++
+      noImageScenes.push(scene.name)
       continue
     }
     const sourceExt = isMemoryPath(scene.thumbnailPath)
@@ -126,10 +132,12 @@ function topSetFiles(
       sibling: convert && sourceExt === '.png' ? `${stem}.png` : null,
       source: scene.thumbnailPath,
       convert,
-      pending: scene.pending === true
+      pending: scene.pending === true,
+      scene: scene.name,
+      auto: scene.autoCensor === true
     })
   }
-  return { files, noImage }
+  return { files, noImage, noImageScenes }
 }
 
 function sameBytes(source: string, target: string): boolean {
@@ -157,7 +165,7 @@ export async function exportTopSet(
 ): Promise<TopSetResult> {
   const presetName = getPresetName(presetId)
   if (presetName == null) throw new Error(t('ui.customTopSetPresetMissing'))
-  const { files, noImage } = topSetFiles(presetId, format)
+  const { files, noImage, noImageScenes } = topSetFiles(presetId, format)
   mkdirSync(dest, { recursive: true })
   const result: TopSetResult = {
     presetId,
@@ -169,7 +177,11 @@ export async function exportTopSet(
     same: 0,
     failed: 0,
     noImage,
-    pending: files.filter((f) => f.pending).length
+    pending: files.filter((f) => f.pending).length,
+    // [custom] 어느 씬인지 — 검수 모드에서 찾지 않아도 되게
+    pendingScenes: files.filter((f) => f.pending).map((f) => f.scene),
+    autoPaintScenes: files.filter((f) => f.auto).map((f) => f.scene),
+    noImageScenes
   }
   for (const file of files) {
     const target = join(dest, file.name)

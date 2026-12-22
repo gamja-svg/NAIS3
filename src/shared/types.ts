@@ -515,6 +515,21 @@ export interface SceneCharacter {
   negativePrompt: string
   x?: number
   y?: number
+  /** [custom] 시험: 이 인물에게만 붙일 레퍼런스 그림 */
+  reference?: SceneCharacterReference
+}
+
+/**
+ * [custom] 인물별 레퍼런스(시험). 씬에 하나라도 있으면 그 씬은 사이드바 레퍼런스 대신 이것들을 보낸다.
+ * bind(기본 true)면 레퍼런스 설명의 char_captions에 그 인물의 프롬프트·위치를 넣는다.
+ */
+export interface SceneCharacterReference {
+  /** 그림 파일 절대 경로 */
+  image: string
+  type?: CharRefType
+  strength?: number
+  fidelity?: number
+  bind?: boolean
 }
 
 /**
@@ -654,6 +669,8 @@ export interface WatchFolderEvent {
   memos?: number
   /** 메모만 적은 줄(prompt 칸 없음)인데 같은 이름 씬이 없어 건너뜀 */
   skipped?: number
+  /** `"markChanged": false`로 표시 없이 바꾼 있던 씬 수 (다시 뽑지 않음) */
+  unmarked?: number
 }
 
 /** [custom] 대표 세트 받기 결과 — 씬마다 카드에 보이는 대표 이미지(최신 즐겨찾기, 없으면 최신) 한 장씩 */
@@ -676,6 +693,12 @@ export interface TopSetResult {
   noImage: number
   /** 받은 그림 중 미생성 표시된 씬 (예전 그림일 수 있음) */
   pending: number
+  /** [custom] 미생성 표시된 씬 이름 */
+  pendingScenes?: string[]
+  /** [custom] 확인 전 자동칠(딸깍) 그림을 받은 씬 이름 */
+  autoPaintScenes?: string[]
+  /** [custom] 그림이 없어 건너뛴 씬 이름 */
+  noImageScenes?: string[]
 }
 
 /** [custom] 검열(흰칠)할 그림을 연 결과 */
@@ -797,6 +820,21 @@ export interface WatchRequestEvent {
     applied: boolean
     scenes: { from: string; to: string }[]
     moved: number
+  }
+  /** `"action": "clearChanged"` 요청으로 '변경 후 미생성' 표시를 끈 씬 */
+  cleared?: {
+    preset: string
+    /** 표시를 끈 씬 */
+    scenes: string[]
+    /** 한 번도 안 뽑아 그대로 둔 씬 (그림이 없으면 표시를 끄지 않는다) */
+    notGenerated: string[]
+    missing: string[]
+  }
+  /** `"action": "setCover"` 요청으로 바꾼 대표 그림 */
+  covers?: {
+    preset: string
+    set: { scene: string; file: string }[]
+    missing: string[]
   }
   /** `"action": "censorModel"` 요청으로 바꾼 딸깍 모델 파일 */
   censorModel?: string

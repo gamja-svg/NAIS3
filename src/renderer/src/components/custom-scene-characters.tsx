@@ -26,7 +26,8 @@ function spread(chars: SceneCharacter[]): SceneCharacter[] {
 
 const withoutPosition = (c: SceneCharacter): SceneCharacter => ({
   prompt: c.prompt,
-  negativePrompt: c.negativePrompt
+  negativePrompt: c.negativePrompt,
+  ...(c.reference ? { reference: c.reference } : {})
 })
 
 /**
@@ -145,6 +146,15 @@ export function SceneCharacters({ scene }: { scene: Scene }): React.JSX.Element 
               {i + 1}
             </span>
             <span>{t('ui.customSceneCharacterNameValue', i + 1)}</span>
+            {/* [custom] 인물별 레퍼런스(시험) — 씬 JSON으로만 넣는다 */}
+            {c.reference && (
+              <span
+                className="truncate rounded bg-sky-600/90 px-1 text-[10.5px] font-medium leading-4 text-white"
+                title={c.reference.image}
+              >
+                {t('ui.customSceneCharRefBadge')} · {c.reference.image.split(/[\\/]/).pop()}
+              </span>
+            )}
             <div className="flex-1" />
             <button
               type="button"

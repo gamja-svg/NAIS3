@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { closeDb, initDb } from '../src/main/db'
+import { closeDb, getDb, initDb } from '../src/main/db'
 import {
   pickPresetByFileName,
   scanWatchFolder,
@@ -348,6 +348,55 @@ describe('custom: watch folder', () => {
     drop('D1.json', body)
     expect(settle()).toEqual([])
     expect(listScenes(preset)).toHaveLength(0)
+  })
+
+  it('[custom] skips folders and files whose name starts with an underscore', () => {
+    const preset = createPreset('D1')
+    const body = { preset: 'D1', scenes: [{ name: 'x', prompt: 'p' }] }
+    drop('_draft/D1.json', body)
+    drop('sub/_D1_old.json', body)
+    expect(settle()).toEqual([])
+    expect(listScenes(preset)).toHaveLength(0)
+    drop('sub/D1.json', body)
+    expect(settle()).toHaveLength(1)
+  })
+
+  it('[custom] changes scenes without the changed mark or regeneration when markChanged is false', () => {
+    const preset = createPreset('D1')
+    drop('D1.json', {
+      preset: 'D1',
+      scenes: [
+        { name: '1', prompt: 'a' },
+        { name: '2', prompt: 'b' }
+      ]
+    })
+    settle()
+    // 두 씬 다 그림이 있다 (미생성 아님)
+    for (const s of listScenes(preset))
+      getDb()
+        .prepare(
+          `INSERT INTO images (file_path, payload_json, kind, scene_id, favorite, created_at)
+           VALUES (?, '{}', 'scene', ?, 0, datetime('now', '+1 minute'))`
+        )
+        .run(`/x/${s.name}.png`, s.id)
+    expect(listScenes(preset).map((s) => s.pending)).toEqual([false, false])
+    drop('D1_v2.json', {
+      preset: 'D1',
+      markChanged: false,
+      scenes: [
+        { name: '1', prompt: 'a2' },
+        { name: '3', prompt: 'c' }
+      ]
+    })
+    const [event] = settle()
+    expect(event.updated).toBe(1)
+    expect(event.unmarked).toBe(1)
+    const three = listScenes(preset).find((s) => s.name === '3')!
+    expect(event.sceneIds).toEqual([three.id]) // 새 씬만 뽑는다
+    const after = listScenes(preset)
+    expect(after.find((s) => s.name === '1')!.prompt).toBe('a2')
+    expect(after.find((s) => s.name === '1')!.pending).toBe(false)
+    expect(three.pending).toBe(true) // 새 씬은 미생성 그대로
   })
 
   it('does nothing when the folder is missing', () => {

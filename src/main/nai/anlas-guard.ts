@@ -1,4 +1,5 @@
 import { isSceneReferencesOff } from '../scenes/repo'
+import { sceneCharacterRefTypes } from '../custom/scene-i2i'
 import { effectiveGenerationStrength } from '../../shared/anlas'
 import {
   anlasGuardEnabled,
@@ -77,12 +78,15 @@ export function requestCharge(
   const hasMask = Boolean(source?.maskBase64)
   // [custom] 레퍼런스를 끈 씬은 세지 않는다 (index.ts와 같은 규칙)
   const referencesOff = request.sceneId !== undefined && isSceneReferencesOff(request.sceneId)
+  // [custom] 인물별 레퍼런스(시험)가 있는 씬은 그것만 센다
+  const sceneRefTypes = sceneCharacterRefTypes(request.sceneId)
   const charRefCount =
     referencesSentFor(model, hasMask) && !referencesOff
       ? sentReferenceCount(
-          (request.charRefIds ? charRefRowsByIds(request.charRefIds) : enabledCharRefRows()).map(
-            (row) => row.refType as CharRefType
-          ),
+          sceneRefTypes ??
+            (request.charRefIds ? charRefRowsByIds(request.charRefIds) : enabledCharRefRows()).map(
+              (row) => row.refType as CharRefType
+            ),
           model,
           hasMask
         )

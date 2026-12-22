@@ -1002,6 +1002,9 @@ export function bindSceneEvents(): () => void {
         'success'
       )
     }
+    // [custom] 요청 파일로 미생성 표시를 끄거나 대표 그림을 바꿈 — 씬 목록을 새로 읽는다
+    if ((event.cleared?.scenes.length ?? 0) > 0 || (event.covers?.set.length ?? 0) > 0)
+      void useScenesStore.getState().load()
     if (event.renamed?.applied) {
       const scenes = useScenesStore.getState()
       if (event.renamed.presetId === scenes.activePresetId) void scenes.load()

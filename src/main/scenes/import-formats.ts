@@ -1,4 +1,9 @@
-import type { SceneCharacter, SceneImg2Img } from '../../shared/types'
+import type {
+  CharRefType,
+  SceneCharacter,
+  SceneCharacterReference,
+  SceneImg2Img
+} from '../../shared/types'
 
 /** 씬 JSON 가져오기로 들어오는 씬 1개 (없는 필드는 저장할 때 기본값) */
 export interface ImportedScene {
@@ -72,6 +77,33 @@ const position = (n: number): number => Math.round(Math.min(1, Math.max(0, n)) *
  * null·[] = 끄기([]). 칸이 없으면 undefined (그대로). prompt가 빈 인물은 뺀다.
  * x·y는 0~1(왼쪽 위가 0, 소수 셋째 자리까지). 둘 중 하나라도 없으면 위치 없음.
  */
+const REF_TYPES: CharRefType[] = [
+  'character',
+  'character_mainoutfit',
+  'character&style',
+  'character&style_anyoutfit',
+  'style',
+  'costume'
+]
+
+/** [custom] 인물별 레퍼런스(시험) — `{ image, type?, strength?, fidelity?, bind? }`. image가 없으면 undefined */
+export function parseCharacterReference(v: unknown): SceneCharacterReference | undefined {
+  if (!isObj(v)) return undefined
+  const image = str(v.image)?.normalize('NFC').trim()
+  if (!image) return undefined
+  const type = str(v.type)?.trim() as CharRefType | undefined
+  const strength = num(v.strength)
+  const fidelity = num(v.fidelity)
+  const round = (n: number): number => Math.round(n * 100) / 100
+  return {
+    image,
+    ...(type && REF_TYPES.includes(type) ? { type } : {}),
+    ...(strength !== undefined ? { strength: round(Math.min(5, Math.max(0, strength))) } : {}),
+    ...(fidelity !== undefined ? { fidelity: round(Math.min(1, Math.max(0, fidelity))) } : {}),
+    ...(v.bind === false ? { bind: false } : {})
+  }
+}
+
 export function parseCharacters(v: unknown): SceneCharacter[] | undefined {
   if (v === null) return []
   if (!Array.isArray(v)) return undefined
@@ -81,9 +113,11 @@ export function parseCharacters(v: unknown): SceneCharacter[] | undefined {
       const prompt = str(c.prompt)?.trim() ?? ''
       const x = num(c.x)
       const y = num(c.y)
+      const reference = parseCharacterReference(c.reference)
       return {
         prompt,
         negativePrompt: str(c.negativePrompt)?.trim() ?? '',
+        ...(reference ? { reference } : {}),
         ...(x !== undefined && y !== undefined
           ? {
               x: position(x),

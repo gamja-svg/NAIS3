@@ -108,6 +108,20 @@ function declaredPreset(raw: string): string | null {
   return null
 }
 
+/** 씬 JSON 맨 위의 참·거짓 칸 (없으면 null) */
+function declaredFlag(raw: string, key: string): boolean | null {
+  try {
+    const data = JSON.parse(raw.replace(/^\uFEFF/, '')) as unknown
+    if (typeof data === 'object' && data !== null && !Array.isArray(data)) {
+      const value = (data as Record<string, unknown>)[key]
+      if (typeof value === 'boolean') return value
+    }
+  } catch {
+    // 형식 오류는 parseSceneImport가 판정한다
+  }
+  return null
+}
+
 /** 감시 폴더의 파일 하나를 불러온다. file은 감시 폴더 기준 상대 경로(`/` 구분) */
 export function importWatchFile(dir: string, file: string): WatchFolderEvent {
   const fail = (reason: WatchFolderFailure): WatchFolderEvent => ({ file, ok: false, reason })
@@ -144,7 +158,10 @@ export function importWatchFile(dir: string, file: string): WatchFolderEvent {
   }
 
   // 새 씬은 끝이 아니라 번호 자리에 끼운다 (이름이 번호로 시작하는 씬)
-  const outcome = applyImportedScenes(preset.id, scenes, { placeByNumber: true })
+  const outcome = applyImportedScenes(preset.id, scenes, {
+    placeByNumber: true,
+    markChanged: declaredFlag(raw, 'markChanged') !== false
+  })
   return {
     file,
     ok: true,
@@ -179,10 +196,15 @@ function listJson(dir: string): Found[] {
     for (const entry of entries) {
       const child = rel ? `${rel}/${entry.name}` : entry.name
       if (entry.isDirectory()) {
-        if (depth >= MAX_DEPTH || entry.name.startsWith('.')) continue
+        // [custom] `_`로 시작하는 폴더는 읽지 않는다 — 감시 폴더 안에 둘 다른 JSON용
+        if (depth >= MAX_DEPTH || entry.name.startsWith('.') || entry.name.startsWith('_')) continue
         if (SKIP_DIRS.has(entry.name.toLowerCase())) continue
         walk(child, depth + 1)
-      } else if (entry.isFile() && extname(entry.name).toLowerCase() === '.json') {
+      } else if (
+        entry.isFile() &&
+        !entry.name.startsWith('_') &&
+        extname(entry.name).toLowerCase() === '.json'
+      ) {
         try {
           const st = statSync(join(dir, child))
           out.push({

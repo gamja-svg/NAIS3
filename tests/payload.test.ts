@@ -149,6 +149,45 @@ describe('payload builder', () => {
     expect(p.parameters.director_reference_images).toEqual(['a', 'b', 'c'])
   })
 
+  it('[custom] 인물별 레퍼런스 시험: bindTo면 그 캐릭터 프롬프트·위치를 char_captions에 넣는다', () => {
+    const p = buildGenerateImagePayload(
+      {
+        ...baseRequest,
+        model: 'nai-diffusion-5-full',
+        useCoords: true,
+        characterPrompts: [
+          {
+            prompt: 'girl, white hair',
+            negativePrompt: '',
+            enabled: true,
+            center: { x: 0.3, y: 0.5 }
+          },
+          {
+            prompt: 'girl, black hair',
+            negativePrompt: '',
+            enabled: true,
+            center: { x: 0.7, y: 0.5 }
+          }
+        ]
+      } as GenerationRequest,
+      {
+        characterReferences: [
+          { referenceType: 'character', strength: 1, fidelity: 1, imageBase64: 'w', bindTo: 0 },
+          { referenceType: 'character', strength: 1, fidelity: 1, imageBase64: 'b', bindTo: 1 },
+          { referenceType: 'style', strength: 1, fidelity: 1, imageBase64: 's' }
+        ]
+      }
+    )
+    const captions = p.parameters.director_reference_descriptions!.map((d) => d.caption)
+    expect(captions[0].char_captions).toEqual([
+      { char_caption: 'girl, white hair', centers: [{ x: 0.3, y: 0.5 }] }
+    ])
+    expect(captions[1].char_captions).toEqual([
+      { char_caption: 'girl, black hair', centers: [{ x: 0.7, y: 0.5 }] }
+    ])
+    expect(captions[2].char_captions).toEqual([])
+  })
+
   it('V4.5는 Outfit을 빼고 같은 의상 우선 변형을 기본 타입으로 되돌린다', () => {
     const p = buildGenerateImagePayload(baseRequest, {
       characterReferences: [

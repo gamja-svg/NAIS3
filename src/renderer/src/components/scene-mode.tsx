@@ -1422,6 +1422,8 @@ const SceneCard = memo(function SceneCard({
                   >
                     <UsersRound size={10} />{' '}
                     {t('ui.customSceneCharactersBadgeValue', scene.characters.length)}
+                    {scene.characters.some((c) => c.reference) &&
+                      ` · ${t('ui.customSceneCharRefBadge')}`}
                   </div>
                 )}
                 {/* [custom] 씬 메모 — 어떤 장면인지 한눈에 */}

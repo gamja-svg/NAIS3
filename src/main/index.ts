@@ -39,7 +39,7 @@ import { prepareCharRefs, prepareVibes } from './refs/prepare'
 import { referencesSentFor } from '../shared/precise-reference'
 import { GenerationQueue } from './queue/generation-queue'
 import { laneSelection, parallelLanes, parallelTarget, refreshLaneBalance } from './custom/parallel'
-import { withSceneCharacters, withSceneImg2Img } from './custom/scene-i2i'
+import { sceneCharacterRefs, withSceneCharacters, withSceneImg2Img } from './custom/scene-i2i'
 import { guardClaudeChatGuest } from './custom/claude-chat'
 import { withFragmentNegatives } from './custom/fragment-negatives'
 import { getPresetName, getScene, isSceneReferencesOff, isSceneTransparent } from './scenes/repo'
@@ -260,10 +260,12 @@ const startup = app.whenReady().then(async () => {
     // [custom] 레퍼런스를 끈 씬은 보내지 않는다
     const referencesOff =
       rawRequest.sceneId !== undefined && isSceneReferencesOff(rawRequest.sceneId)
+    // [custom] 인물별 레퍼런스(시험)가 있는 씬은 사이드바 레퍼런스 대신 그것만
     const characterReferences =
-      referencesSentFor(referenceModel, hasMask) && !referencesOff
+      (await sceneCharacterRefs(rawRequest.sceneId, referenceModel, hasMask)) ??
+      (referencesSentFor(referenceModel, hasMask) && !referencesOff
         ? await prepareCharRefs(referenceModel, request.charRefIds)
-        : []
+        : [])
 
     let source = request.source
     // i2i/인페인트: 소스 해상도를 유효 NAI 해상도(64 배수·픽셀 상한)로 스냅하고 이미지를 맞춰 리사이즈.

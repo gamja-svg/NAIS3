@@ -2,9 +2,20 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { resolveI2iFile, withSceneCharacters, withSceneImg2Img } from '../src/main/custom/scene-i2i'
+import {
+  resolveI2iFile,
+  sceneCharacterRefTypes,
+  sceneCharacterRefs,
+  withSceneCharacters,
+  withSceneImg2Img
+} from '../src/main/custom/scene-i2i'
 import { closeDb, getDb, initDb } from '../src/main/db'
-import { parseCharacters, parseImg2Img, parseSceneImport } from '../src/main/scenes/import-formats'
+import {
+  parseCharacterReference,
+  parseCharacters,
+  parseImg2Img,
+  parseSceneImport
+} from '../src/main/scenes/import-formats'
 import {
   applyImportedScenes,
   createPreset,
@@ -427,5 +438,78 @@ describe('custom: scene characters', () => {
       ...sidebar,
       sceneId: s60.id
     })
+  })
+})
+
+describe('custom: per-character references (experiment)', () => {
+  it('reads a character reference and keeps it through import', () => {
+    expect(
+      parseCharacterReference({
+        image: ' F:\\a.png ',
+        strength: 9,
+        fidelity: 0.5,
+        bind: false,
+        type: 'nope'
+      })
+    ).toEqual({
+      image: 'F:\\a.png',
+      strength: 5,
+      fidelity: 0.5,
+      bind: false
+    })
+    expect(parseCharacterReference({ type: 'character' })).toBeUndefined()
+    expect(
+      parseCharacters([{ prompt: 'A', reference: { image: '/a.png', type: 'costume' } }])
+    ).toEqual([
+      { prompt: 'A', negativePrompt: '', reference: { image: '/a.png', type: 'costume' } }
+    ])
+  })
+
+  it('sends only the scene character references, bound to their character, and counts them', async () => {
+    const preset = createPreset('4P')
+    const a = await picture('a.webp', 64, 64)
+    const b = await picture('b.webp', 64, 64)
+    applyImportedScenes(
+      preset,
+      parseSceneImport(
+        json([
+          {
+            name: '1',
+            prompt: 'p',
+            characters: [
+              { prompt: 'A', x: 0.3, y: 0.5, reference: { image: a } },
+              { prompt: 'B' },
+              { prompt: 'C', reference: { image: b, strength: 0.6, bind: false } }
+            ]
+          },
+          { name: '2', prompt: 'q', characters: [{ prompt: 'A' }] },
+          {
+            name: '3',
+            prompt: 'r',
+            characters: [
+              { prompt: 'A', reference: { image: join(environment.directory, 'none.png') } }
+            ]
+          }
+        ])
+      )!
+    )
+    const [s1, s2, s3] = listScenes(preset)
+    const refs = await sceneCharacterRefs(s1.id, 'nai-diffusion-5-full', false)
+    expect(refs?.map((r) => [r.referenceType, r.strength, r.bindTo])).toEqual([
+      ['character', 1, 0],
+      ['character', 0.6, undefined]
+    ])
+    expect(refs?.every((r) => typeof r.imageBase64 === 'string' && r.imageBase64.length > 0)).toBe(
+      true
+    )
+    expect(sceneCharacterRefTypes(s1.id)).toEqual(['character', 'character'])
+    // 인물별 레퍼런스가 없는 씬은 사이드바 레퍼런스 그대로 (null)
+    expect(await sceneCharacterRefs(s2.id, 'nai-diffusion-5-full', false)).toBeNull()
+    expect(sceneCharacterRefTypes(s2.id)).toBeNull()
+    // V5 인페인트는 레퍼런스를 안 보낸다
+    expect(await sceneCharacterRefs(s1.id, 'nai-diffusion-5-full', true)).toEqual([])
+    await expect(sceneCharacterRefs(s3.id, 'nai-diffusion-5-full', false)).rejects.toThrow(
+      /none\.png/
+    )
   })
 })

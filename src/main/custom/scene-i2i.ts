@@ -1,9 +1,23 @@
 import { existsSync, readFileSync } from 'fs'
 import { isAbsolute } from 'path'
+import { modelCapabilities } from '../../shared/nai-models'
+import {
+  clampReferenceStrength,
+  referencesSentFor,
+  referenceTypeForModel
+} from '../../shared/precise-reference'
 import type { GenerationRequest, SceneImg2Img } from '../../shared/types'
+import type { CharacterReferenceOptions } from '../nai/payload'
+import { prepareReferenceImage } from '../refs/reference-image'
 import { t } from '../i18n'
 import { isMemoryPath } from '../images/storage'
-import { getScene, getSceneCharacters, getSceneImg2Img, sceneCoverByName } from '../scenes/repo'
+import {
+  getScene,
+  getSceneCharacters,
+  getSceneImg2Img,
+  isSceneReferencesOff,
+  sceneCoverByName
+} from '../scenes/repo'
 import sharp from '../sharp'
 
 /**
@@ -166,4 +180,58 @@ export function withSceneCharacters(request: GenerationRequest): GenerationReque
     })),
     useCoords: chars.some((c) => c.x !== undefined && c.y !== undefined)
   }
+}
+
+/** [custom] 씬에 인물별 레퍼런스가 있는지 — 있으면 사이드바 레퍼런스 대신 이것만 보낸다 */
+export function hasSceneCharacterRefs(sceneId: number | undefined): boolean {
+  return sceneId !== undefined && getSceneCharacters(sceneId).some((c) => c.reference)
+}
+
+/** [custom] 인물별 레퍼런스의 종류 (Anlas 계산용) — 씬에 없으면 null */
+export function sceneCharacterRefTypes(
+  sceneId: number | undefined
+): CharacterReferenceOptions['referenceType'][] | null {
+  if (!hasSceneCharacterRefs(sceneId)) return null
+  return getSceneCharacters(sceneId!)
+    .filter((c) => c.reference)
+    .map((c) => c.reference!.type ?? 'character')
+}
+
+/**
+ * [custom] 인물별 레퍼런스(시험) — 씬 인물 칸의 reference를 보낼 레퍼런스로 만든다.
+ * 씬에 없으면 null(사이드바 레퍼런스를 그대로 쓴다). 레퍼런스를 끈 씬·V5 인페인트는 빈 목록.
+ * bind면 그 인물 순서(bindTo)를 적어, 요청의 char_captions에 그 인물 프롬프트·위치가 들어간다.
+ */
+export async function sceneCharacterRefs(
+  sceneId: number | undefined,
+  model: string,
+  hasMask: boolean
+): Promise<CharacterReferenceOptions[] | null> {
+  if (!hasSceneCharacterRefs(sceneId)) return null
+  if (!referencesSentFor(model, hasMask) || isSceneReferencesOff(sceneId!)) return []
+  const mode = modelCapabilities(model).characterReferenceImages
+  const out: CharacterReferenceOptions[] = []
+  const chars = getSceneCharacters(sceneId!)
+  for (let i = 0; i < chars.length; i++) {
+    const ref = chars[i].reference
+    if (!ref) continue
+    const referenceType = referenceTypeForModel(ref.type ?? 'character', model)
+    if (!referenceType) continue
+    if (!existsSync(ref.image))
+      throw new Error(t('ui.customSceneCharRefMissingValue', i + 1, ref.image))
+    let imageBase64: string
+    try {
+      imageBase64 = await prepareReferenceImage(sharp, readFileSync(ref.image), mode)
+    } catch {
+      throw new Error(t('ui.customSceneCharRefBadValue', i + 1, ref.image))
+    }
+    out.push({
+      referenceType,
+      strength: clampReferenceStrength(ref.strength ?? 1, model),
+      fidelity: ref.fidelity ?? 1,
+      imageBase64,
+      ...(ref.bind === false ? {} : { bindTo: i })
+    })
+  }
+  return out
 }

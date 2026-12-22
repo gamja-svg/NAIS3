@@ -295,9 +295,10 @@ export const KO = {
     '대표 세트 기본 폴더가 정해져 있지 않습니다. 씬 목록의 대표 세트 받기로 먼저 고르거나 요청에 "to" 폴더를 적어 주세요.',
   'ui.customRequestBadJson': '요청 파일을 읽을 수 없습니다 (JSON 형식이 아님)',
   'ui.customRequestUnknownAction':
-    '알 수 없는 요청입니다 ("action"은 "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes", "censorModel", "autoCensor", "contactSheet" 중 하나)',
+    '알 수 없는 요청입니다 ("action"은 "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes", "censorModel", "autoCensor", "contactSheet", "clearChanged", "setCover" 중 하나)',
   'ui.customRequestNoPreset': '요청에 프리셋 이름이 없습니다',
   'ui.customRequestNoScenes': '요청에 씬 목록이 없습니다',
+  'ui.customRequestCoverNotFoundValue': '씬 {0}에 그림 {1}이 없습니다',
   'ui.customRequestSceneNotFoundValue': '{0}: 씬을 찾을 수 없습니다',
   'ui.customRequestSceneAmbiguousValue': '{0}: 같은 이름의 씬이 여러 개입니다',
   'ui.customRequestSceneConflictValue': '{0}: 바꾼 뒤 이름이 다른 씬과 겹칩니다',
@@ -349,6 +350,9 @@ export const KO = {
   'ui.customSceneCharacterNegativeValue': '인물 {0} 네거티브',
   'ui.customSceneCharactersPositions': '위치 직접 잡기',
   'ui.customSceneCharactersPositionsHint': '끄면 위치는 NAI가 고릅니다. 켜면 점을 끌어 옮깁니다',
+  'ui.customSceneCharRefMissingValue': '인물 {0} 레퍼런스 그림이 없습니다: {1}',
+  'ui.customSceneCharRefBadValue': '인물 {0} 레퍼런스 그림을 읽을 수 없습니다: {1}',
+  'ui.customSceneCharRefBadge': 'ref',
   'ui.customSceneReferencesOffBadge': '레퍼 끔',
   'ui.customSceneReferencesOffHint':
     '이 씬은 정밀 레퍼런스를 보내지 않습니다 (레퍼런스 비용도 들지 않음).',

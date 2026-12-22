@@ -2,7 +2,15 @@ import { planSceneRenames, renamePlanOk } from '../../shared/custom-scene-reques
 import type { ScenePreset, WatchRequestEvent } from '../../shared/types'
 import { getDb } from '../db'
 import { t } from '../i18n'
-import { createPreset, listPresets, sortPresetScenesByNumber } from '../scenes/repo'
+import { basename, extname } from 'path'
+import { sceneNumberKey } from '../../shared/custom-scene-order'
+import {
+  clearScenesPending,
+  createPreset,
+  listPresets,
+  listScenes,
+  sortPresetScenesByNumber
+} from '../scenes/repo'
 
 /**
  * [custom] 요청 파일로 씬 치우기·번호 바꾸기.
@@ -11,6 +19,10 @@ import { createPreset, listPresets, sortPresetScenesByNumber } from '../scenes/r
  *   진짜 삭제는 사람이 화면에서 한다.
  * - `{ "action": "renameScenes", "preset": "이름", "rename": [{ "from": "010", "to": "009" }, ...], "sort": true }`
  *   씬 이름을 한꺼번에 바꾼다. 하나라도 문제가 있으면 아무것도 바꾸지 않는다. 끝나면 번호순 정렬 (sort: false로 끔).
+ * - `{ "action": "clearChanged", "preset": "이름", "scenes": [...] | "range": "101-250" }`
+ *   '변경 후 미생성' 표시를 끈다 (화면의 확인과 같다). 씬을 안 적으면 프리셋 전체. 한 번도 안 뽑은 씬은 그대로.
+ * - `{ "action": "setCover", "preset": "이름", "covers": { "90": "90_3", "96": "96_3.webp" } }`
+ *   씬의 대표(맨 앞) 그림을 바꾼다 — 고른 그림만 즐겨찾기로 두고 그 씬의 다른 즐겨찾기는 끈다.
  */
 export const HOLD_PRESET = '삭제대기'
 
@@ -47,7 +59,115 @@ export function runSceneRequest(body: Body, event: WatchRequestEvent): boolean {
     renameScenes(body, event)
     return true
   }
+  if (body.action === 'clearChanged') {
+    clearChanged(body, event)
+    return true
+  }
+  if (body.action === 'setCover') {
+    setCover(body, event)
+    return true
+  }
   return false
+}
+
+/** "101-250" → [101, 250] (한쪽만 있으면 그쪽 끝까지) */
+function parseRange(raw: unknown): [number, number] | null {
+  if (typeof raw !== 'string') return null
+  const m = /^\s*(\d*)\s*[-~]\s*(\d*)\s*$/.exec(raw) ?? /^\s*(\d+)\s*$/.exec(raw)
+  if (!m) return null
+  const lo = m[1] ? Number(m[1]) : 0
+  const hi = m[2] === undefined ? lo : m[2] ? Number(m[2]) : Infinity
+  return lo <= hi ? [lo, hi] : [hi, lo]
+}
+
+function clearChanged(body: Body, event: WatchRequestEvent): void {
+  const preset = findPreset(body, event.errors)
+  if (!preset) return
+  const all = listScenes(preset.id)
+  const missing: string[] = []
+  let chosen = all
+  if (Array.isArray(body.scenes) && body.scenes.length > 0) {
+    const names = body.scenes
+      .filter((n): n is string | number => typeof n === 'string' || typeof n === 'number')
+      .map((n) => exact(String(n)))
+    chosen = all.filter((s) => names.includes(exact(s.name)))
+    for (const name of names) if (!all.some((s) => exact(s.name) === name)) missing.push(name)
+  } else if (body.range !== undefined) {
+    const range = parseRange(body.range)
+    if (!range) {
+      event.errors.push(t('ui.customContactSheetBadRangeValue', String(body.range)))
+      return
+    }
+    chosen = all.filter((s) => {
+      const key = sceneNumberKey(s.name)
+      return !!key && key[0] >= range[0] && key[0] <= range[1]
+    })
+  }
+  for (const name of missing) event.errors.push(t('ui.customRequestSceneNotFoundValue', name))
+  const pending = chosen.filter((s) => s.pending)
+  // 한 번도 안 뽑은 씬은 표시를 끄지 않는다 — 끄면 새 씬이 미생성 목록에서 사라진다
+  const generated = pending.filter((s) => s.imageCount > 0)
+  clearScenesPending(generated.map((s) => s.id))
+  event.cleared = {
+    preset: preset.name,
+    scenes: generated.map((s) => s.name),
+    notGenerated: pending.filter((s) => s.imageCount === 0).map((s) => s.name),
+    missing
+  }
+}
+
+const stem = (file: string): string => {
+  const name = basename(file.replace(/\\/g, '/'))
+  return name.slice(0, name.length - extname(name).length)
+}
+
+function setCover(body: Body, event: WatchRequestEvent): void {
+  const preset = findPreset(body, event.errors)
+  const raw = body.covers
+  const pairs =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? Object.entries(raw as Body).filter(
+          (p): p is [string, string] => typeof p[1] === 'string' && p[1].trim() !== ''
+        )
+      : []
+  if (pairs.length === 0) event.errors.push(t('ui.customRequestNoScenes'))
+  if (!preset || pairs.length === 0) return
+  const db = getDb()
+  const rows = sceneRows(preset.id)
+  const set: { scene: string; file: string }[] = []
+  const missing: string[] = []
+  const images = db.prepare('SELECT id, file_path FROM images WHERE scene_id = ?')
+  const clear = db.prepare('UPDATE images SET favorite = 0 WHERE scene_id = ? AND id != ?')
+  const pick = db.prepare('UPDATE images SET favorite = 1 WHERE id = ?')
+  for (const [sceneName, fileName] of pairs) {
+    const found = rows.filter((r) => exact(r.name) === exact(sceneName))
+    if (found.length === 0) {
+      missing.push(sceneName)
+      event.errors.push(t('ui.customRequestSceneNotFoundValue', sceneName))
+      continue
+    }
+    if (found.length > 1) {
+      event.errors.push(t('ui.customRequestSceneAmbiguousValue', sceneName))
+      continue
+    }
+    const want = fileName.normalize('NFC').trim().toLowerCase()
+    const list = images.all(found[0].id) as { id: number; file_path: string }[]
+    const image = list.find((i) => {
+      const name = basename(i.file_path.replace(/\\/g, '/')).normalize('NFC').toLowerCase()
+      return name === want || stem(name) === want
+    })
+    if (!image) {
+      missing.push(`${sceneName}: ${fileName}`)
+      event.errors.push(t('ui.customRequestCoverNotFoundValue', sceneName, fileName))
+      continue
+    }
+    db.transaction(() => {
+      clear.run(found[0].id, image.id)
+      pick.run(image.id)
+    })()
+    set.push({ scene: found[0].name, file: basename(image.file_path.replace(/\\/g, '/')) })
+  }
+  event.covers = { preset: preset.name, set, missing }
 }
 
 function removeScenes(body: Body, event: WatchRequestEvent): void {

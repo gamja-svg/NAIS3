@@ -118,6 +118,11 @@ export interface CharacterReferenceOptions {
   fidelity: number
   cacheSecretKey?: string
   imageBase64?: string
+  /**
+   * [custom] 시험: 이 레퍼런스를 몇 번째 캐릭터 프롬프트에 묶을지 (0부터).
+   * 있으면 그 캐릭터의 프롬프트·위치를 레퍼런스 설명의 char_captions에 넣는다 (NAI 웹은 늘 빈 배열).
+   */
+  bindTo?: number
 }
 
 /**
@@ -325,7 +330,19 @@ export function buildGenerateImagePayload(
       ...(characterReferences.length
         ? {
             director_reference_descriptions: characterReferences.map((r) => ({
-              caption: { base_caption: r.referenceType, char_captions: [] },
+              caption: {
+                base_caption: r.referenceType,
+                // [custom] 인물별 레퍼런스 시험 — 묶은 캐릭터의 프롬프트·위치
+                char_captions:
+                  r.bindTo !== undefined && activeChars[r.bindTo]
+                    ? [
+                        {
+                          char_caption: activeChars[r.bindTo].prompt,
+                          centers: [center(activeChars[r.bindTo])]
+                        }
+                      ]
+                    : []
+              },
               legacy_uc: false
             })),
             director_reference_information_extracted: characterReferences.map(() => 1),

@@ -1022,6 +1022,8 @@ export interface ImportApplyResult {
   memos: number
   /** 메모만 적은 줄인데 같은 이름 씬이 없어 건너뛴 수 (씬을 새로 만들지 않는다) */
   skipped: number
+  /** [custom] `markChanged: false`로 표시 없이 바꾼 있던 씬 수 (다시 뽑지도 않는다) */
+  unmarked?: number
 }
 
 /**
@@ -1032,7 +1034,11 @@ export function applyImportedScenes(
   presetId: number,
   scenes: ImportedScene[],
   // [custom] 새 씬을 끝이 아니라 번호 자리에 끼운다 (감시 폴더)
-  { placeByNumber = false }: { placeByNumber?: boolean } = {}
+  // [custom] markChanged: false = 있던 씬을 바꿔도 '변경 후 미생성' 표시를 붙이지 않고 다시 뽑지도 않는다
+  {
+    placeByNumber = false,
+    markChanged = true
+  }: { placeByNumber?: boolean; markChanged?: boolean } = {}
 ): ImportApplyResult {
   const addedIds: number[] = []
   const outcome: ImportApplyResult = {
@@ -1125,10 +1131,11 @@ export function applyImportedScenes(
           existing.width !== next.width ||
           existing.height !== next.height
         ) {
-          markSceneChanged(existing.id, {
-            prompt: existing.prompt,
-            negative: existing.negative_prompt
-          })
+          if (markChanged)
+            markSceneChanged(existing.id, {
+              prompt: existing.prompt,
+              negative: existing.negative_prompt
+            })
           update.run(next.prompt, next.negative, next.width, next.height, existing.id)
           outcome.updated++
           outcome.sceneIds.push(existing.id)
@@ -1165,6 +1172,12 @@ export function applyImportedScenes(
   // [custom] 새 씬을 번호 자리에 — 있던 씬의 순서는 그대로 둔다
   if (placeByNumber && addedIds.length > 0)
     reorderScenes(placeScenesByNumber(sceneOrder(presetId), addedIds))
+  // [custom] 표시 없이 바꾸기 — 있던 씬은 자동 생성 대상에서 뺀다 (새 씬은 그대로 뽑는다)
+  if (!markChanged) {
+    const kept = outcome.sceneIds.filter((id) => addedIds.includes(id))
+    outcome.unmarked = outcome.sceneIds.length - kept.length
+    outcome.sceneIds = kept
+  }
   return outcome
 }
 

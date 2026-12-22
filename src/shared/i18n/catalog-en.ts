@@ -300,9 +300,10 @@ export const EN = {
     'No default cover set folder. Choose one with Save cover set in the scene list, or put a "to" folder in the request.',
   'ui.customRequestBadJson': 'The request file is not valid JSON',
   'ui.customRequestUnknownAction':
-    'Unknown request ("action" must be "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes", "censorModel", "autoCensor" or "contactSheet")',
+    'Unknown request ("action" must be "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes", "censorModel", "autoCensor", "contactSheet", "clearChanged" or "setCover")',
   'ui.customRequestNoPreset': 'The request names no preset',
   'ui.customRequestNoScenes': 'The request has no scene list',
+  'ui.customRequestCoverNotFoundValue': 'Scene {0} has no image {1}',
   'ui.customRequestSceneNotFoundValue': '{0}: scene not found',
   'ui.customRequestSceneAmbiguousValue': '{0}: more than one scene has this name',
   'ui.customRequestSceneConflictValue': '{0}: the new name collides with another scene',
@@ -358,6 +359,9 @@ export const EN = {
   'ui.customSceneCharacterNegativeValue': 'Character {0} negative',
   'ui.customSceneCharactersPositions': 'Set positions',
   'ui.customSceneCharactersPositionsHint': 'Off: NAI chooses positions. On: drag the dots',
+  'ui.customSceneCharRefMissingValue': 'Character {0} reference image not found: {1}',
+  'ui.customSceneCharRefBadValue': 'Cannot read the character {0} reference image: {1}',
+  'ui.customSceneCharRefBadge': 'ref',
   'ui.customSceneReferencesOffBadge': 'Refs off',
   'ui.customSceneReferencesOffHint':
     'This scene sends no Precise Reference (and pays no reference cost).',

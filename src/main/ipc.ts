@@ -246,6 +246,7 @@ import { basename, join } from 'path'
 import sharp from './sharp'
 import { verifyToken } from './nai/client'
 import { t } from './i18n'
+import { recordMcpReport, startMcpServer } from './custom/mcp-server'
 import {
   catchTokenStoreLock,
   lockedTokenStoreResult,
@@ -782,9 +783,11 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   handle('custom:sceneReferencesOff', ({ id, off }) => {
     setSceneReferencesOff(id, off)
   })
-  handle('custom:watchGenerationReport', ({ file, report }) =>
+  handle('custom:watchGenerationReport', ({ file, report }) => {
+    // [custom] MCP가 맡긴 생성은 파일 대신 MCP 서버가 받아 둔다
+    if (recordMcpReport(file, report)) return
     writeWatchGenerationReport(getWatchFolderConfig().dir, file, report)
-  )
+  })
   handle('custom:sceneTransparent', ({ id, on }) => {
     setSceneTransparent(id, on)
   })
@@ -1365,4 +1368,19 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
   ctx.queue.on('changed', (status) => broadcast('queue:changed', status))
   ctx.queue.on('halted', (halt: QueueHalt) => broadcast('queue:halted', halt))
+  // [custom] 개인용 MCP — Claude 데스크톱 앱이 NAIS3를 바로 읽고 부린다 (127.0.0.1만)
+  startMcpServer({
+    userData: app.getPath('userData'),
+    execPath: process.execPath,
+    bridgePath: join(app.getAppPath(), 'resources', 'nais3-mcp-bridge.cjs').replace(
+      /app\.asar([\\/])/,
+      'app.asar.unpacked$1'
+    ),
+    version: app.getVersion(),
+    queueStatus: () => ctx.queue.status(),
+    generate: (file, presetId, sceneIds) =>
+      broadcast('custom:mcpGenerate', { file, presetId, sceneIds }),
+    // 화면만 새로 읽게 — 생성은 MCP가 따로 맡긴다 (자동 생성 스위치로 두 번 뽑지 않게)
+    imported: (event) => broadcast('custom:watchImported', { ...event, file: 'MCP', sceneIds: [] })
+  })
 }

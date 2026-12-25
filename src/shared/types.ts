@@ -1458,6 +1458,8 @@ export interface IpcEventMap {
   'custom:censorAutoProgress': AutoCensorProgress
   /** [custom] 감시 폴더가 요청 파일 하나를 처리함 (대표 세트 받기 등) */
   'custom:watchRequestDone': WatchRequestEvent
+  /** [custom] MCP가 맡긴 생성 — 렌더러가 감시 폴더 자동 생성과 같은 길로 뽑고 file 이름으로 결과를 알린다 */
+  'custom:mcpGenerate': { file: string; presetId: number; sceneIds: number[] }
   /** 단축키로 앱 화면 배율이 바뀜 */
   'window:zoomChanged': { factor: number }
   /** 바이브 인코딩 완료 — 카드의 인코딩 표시 갱신용 */

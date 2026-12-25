@@ -867,7 +867,9 @@ const lastQueueHaltReason = (): string | null => queueHaltReason
 async function autoGenerateWatched(
   file: string,
   presetId: number | undefined,
-  sceneIds: number[]
+  sceneIds: number[],
+  // [custom] MCP가 맡긴 생성은 자동 생성 스위치를 보지 않는다
+  force = false
 ): Promise<void> {
   if (presetId == null || sceneIds.length === 0) return
   const report = (body: WatchGenerationReport): Promise<void> =>
@@ -876,7 +878,7 @@ async function autoGenerateWatched(
     report({ done: true, skipped: reason, generated: 0, failed: 0, scenes: [] })
   try {
     const { value } = await window.nais.invoke('settings:get', { key: WATCH_AUTOGEN_KEY })
-    if (value !== '1') return skip('autoGenerateOff')
+    if (value !== '1' && !force) return skip('autoGenerateOff')
     const status = await window.nais.invoke('queue:status', undefined)
     const pending = status.items.filter((i) => i.state === 'pending' || i.state === 'generating')
     if (!canAutoGenerate(sceneIds.length, pending.length)) {
@@ -971,6 +973,10 @@ export function bindSceneEvents(): () => void {
     void (event.presetCreated ? st.loadPresets() : Promise.resolve()).then(() => st.load())
     void autoGenerateWatched(event.file, event.presetId, event.sceneIds ?? [])
   })
+  // [custom] MCP가 맡긴 생성
+  const offMcp = window.nais.on('custom:mcpGenerate', ({ file, presetId, sceneIds }) => {
+    void autoGenerateWatched(file, presetId, sceneIds, true)
+  })
   // [custom] 감시 폴더의 요청 파일을 처리함 (Claude가 넣은 대표 세트 받기 요청 등)
   const offRequest = window.nais.on('custom:watchRequestDone', (event) => {
     for (const result of event.exports)
@@ -1048,6 +1054,7 @@ export function bindSceneEvents(): () => void {
     offReservations()
     offWatchHalt()
     offWatch()
+    offMcp()
     offRequest()
   }
 }

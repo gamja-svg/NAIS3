@@ -40,6 +40,7 @@ import { referencesSentFor } from '../shared/precise-reference'
 import { GenerationQueue } from './queue/generation-queue'
 import { laneSelection, parallelLanes, parallelTarget, refreshLaneBalance } from './custom/parallel'
 import { sceneCharacterRefs, withSceneCharacters, withSceneImg2Img } from './custom/scene-i2i'
+import { keepCoverBeforeSave } from './custom/keep-cover'
 import { guardClaudeChatGuest } from './custom/claude-chat'
 import { withFragmentNegatives } from './custom/fragment-negatives'
 import { getPresetName, getScene, isSceneReferencesOff, isSceneTransparent } from './scenes/repo'
@@ -340,6 +341,8 @@ const startup = app.whenReady().then(async () => {
     // 히스토리에는 썸네일 행으로 남는다 (NAIS2 방식). 씬 생성은 항상 씬 폴더에 저장.
     // A scene job whose scene was deleted still keeps its paid original on disk.
     const ephemeral = !sceneJob && getSetting('auto_save') === '0'
+    // [custom] 다시 뽑아도 대표 유지 — 프리셋 기본값이 켜져 있으면 새 그림이 대표를 빼앗지 않게
+    if (scene) keepCoverBeforeSave(scene)
     const saved = ephemeral
       ? await saveEphemeralImage({
           png,

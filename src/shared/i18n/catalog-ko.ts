@@ -303,6 +303,8 @@ export const KO = {
     '알 수 없는 요청입니다 ("action"은 "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes", "censorModel", "autoCensor", "contactSheet", "clearChanged", "setCover" 중 하나)',
   'ui.customRequestNoPreset': '요청에 프리셋 이름이 없습니다',
   'ui.customRequestNoScenes': '요청에 씬 목록이 없습니다',
+  'ui.customRequestScenesCopiedValue': '{0}에 씬 {1}개를 복사했습니다 (그림 {2}장)',
+  'ui.customRequestPushedBackValue': '{0}: 씬 {1}개의 대표 그림을 원래 씬에 넣었습니다',
   'ui.customRequestCoverNotFoundValue': '씬 {0}에 그림 {1}이 없습니다',
   'ui.customRequestSceneNotFoundValue': '{0}: 씬을 찾을 수 없습니다',
   'ui.customRequestSceneAmbiguousValue': '{0}: 같은 이름의 씬이 여러 개입니다',

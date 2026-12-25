@@ -308,6 +308,9 @@ export const EN = {
     'Unknown request ("action" must be "exportTopSet", "autoGenerate", "fragments", "sortScenes", "deleteScenes", "renameScenes", "censorModel", "autoCensor", "contactSheet", "clearChanged" or "setCover")',
   'ui.customRequestNoPreset': 'The request names no preset',
   'ui.customRequestNoScenes': 'The request has no scene list',
+  'ui.customRequestScenesCopiedValue': 'Copied {1} scenes to {0} ({2} images)',
+  'ui.customRequestPushedBackValue':
+    '{0}: put the cover of {1} scenes back into their original scenes',
   'ui.customRequestCoverNotFoundValue': 'Scene {0} has no image {1}',
   'ui.customRequestSceneNotFoundValue': '{0}: scene not found',
   'ui.customRequestSceneAmbiguousValue': '{0}: more than one scene has this name',

@@ -298,6 +298,8 @@ export const ZH_CN = {
     '未知请求（"action" 只能是 "exportTopSet"、"autoGenerate"、"fragments"、"sortScenes"、"deleteScenes"、"renameScenes"、"censorModel"、"autoCensor"、"contactSheet"、"clearChanged" 或 "setCover"）',
   'ui.customRequestNoPreset': '请求中没有预设名称',
   'ui.customRequestNoScenes': '请求中没有场景列表',
+  'ui.customRequestScenesCopiedValue': '已将 {1} 个场景复制到 {0}（{2} 张图片）',
+  'ui.customRequestPushedBackValue': '{0}：已将 {1} 个场景的封面图放回原场景',
   'ui.customRequestCoverNotFoundValue': '场景 {0} 中没有图片 {1}',
   'ui.customRequestSceneNotFoundValue': '{0}：找不到场景',
   'ui.customRequestSceneAmbiguousValue': '{0}：有多个同名场景',

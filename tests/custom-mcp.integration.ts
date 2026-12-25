@@ -25,11 +25,13 @@ vi.mock('electron', () => ({
 
 const BRIDGE = resolve(__dirname, '../resources/nais3-mcp-bridge.cjs')
 const generated: { file: string; presetId: number; sceneIds: number[] }[] = []
+const requested: { file: string; copied?: unknown }[] = []
 
 beforeEach(() => {
   environment.directory = mkdtempSync(join(tmpdir(), 'nais3-custom-mcp-'))
   initDb()
   generated.length = 0
+  requested.length = 0
 })
 afterEach(() => {
   stopMcpServer()
@@ -45,7 +47,8 @@ async function start(): Promise<string> {
     version: '1.0.33011',
     queueStatus: () => ({ items: [], running: false, delayMs: 0 }) as never,
     generate: (file, presetId, sceneIds) => generated.push({ file, presetId, sceneIds }),
-    imported: () => undefined
+    imported: () => undefined,
+    requestDone: (event) => requested.push(event)
   })
   const info = mcpInfoPath(environment.directory)
   await vi.waitFor(() => expect(existsSync(info)).toBe(true))
@@ -132,6 +135,8 @@ describe('custom: personal MCP', () => {
           'nais_generate',
           'nais_generation_status',
           'nais_queue_status',
+          'nais_copy_scenes',
+          'nais_push_back',
           'nais_request'
         ])
       )
@@ -217,6 +222,53 @@ describe('custom: personal MCP', () => {
       recordMcpReport(`mcp:${job7}`, { done: true, generated: 2, failed: 0, scenes: [] })
       const status = await bridge(info, [call(1, 'nais_generation_status', { job: job7 })])
       expect(json(status.get(1))).toMatchObject({ done: true, generated: 2 })
+    }
+  )
+
+  it(
+    'copies scenes, pushes the cover back and keeps covers on generate',
+    { timeout: 60_000 },
+    async () => {
+      const preset = createPreset('주루마블_한서진_N1_1')
+      const a = createScene(preset, '195')
+      const dir = join(environment.directory, 'pics')
+      mkdirSync(dir, { recursive: true })
+      const pic = join(dir, '195.png')
+      writeFileSync(pic, 'raw')
+      getDb()
+        .prepare(
+          `INSERT INTO images (file_path, payload_json, kind, seed, scene_id, favorite, created_at) VALUES (?, '{}', 'scene', 1, ?, 0, datetime('now'))`
+        )
+        .run(pic, a)
+      const info = await start()
+      const answers = await bridge(info, [
+        call(1, 'nais_copy_scenes', {
+          to: '주루마블_찐빠수정_1',
+          items: [{ preset: '주루마블_한서진_N1_1', scenes: ['195'] }]
+        }),
+        call(2, 'nais_list_scenes', { preset: '주루마블_찐빠수정_1' }),
+        call(3, 'nais_push_back', { preset: '주루마블_찐빠수정_1' }),
+        call(4, 'nais_generate', {
+          preset: '주루마블_한서진_N1_1',
+          scenes: ['195'],
+          keepCover: true
+        })
+      ])
+      expect(json(answers.get(1)).copied).toMatchObject({
+        created: true,
+        scenes: [{ to: '한서진_N1_1_195', images: 1 }]
+      })
+      expect((json(answers.get(2)).scenes as { origin?: unknown }[])[0].origin).toEqual({
+        preset: '주루마블_한서진_N1_1',
+        scene: '195'
+      })
+      expect(json(answers.get(3)).pushedBack).toMatchObject({
+        scenes: [{ scene: '한서진_N1_1_195', cover: true, updated: false }]
+      })
+      // 되돌리면서 대표로 정했으니 이미 즐겨찾기가 있다 — 새로 고정할 것은 없다
+      expect(json(answers.get(4)).keptCovers).toBe(0)
+      expect(requested.map((r) => r.file)).toEqual(['MCP', 'MCP'])
+      expect(listScenes(preset)[0].imageCount).toBe(2)
     }
   )
 

@@ -2,13 +2,19 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { createServer, type IncomingMessage, type Server } from 'http'
 import { basename, join } from 'path'
-import type { QueueStatus, Scene, WatchGenerationReport } from '../../shared/types'
+import type {
+  QueueStatus,
+  Scene,
+  WatchGenerationReport,
+  WatchRequestEvent
+} from '../../shared/types'
 import { sceneNumberKey } from '../../shared/custom-scene-order'
 import { getDb } from '../db'
 import { isMemoryPath } from '../images/storage'
 import { listPresets, listScenes } from '../scenes/repo'
 import sharp from '../sharp'
 import { markAutoCensored } from './censor'
+import { pinCovers } from './keep-cover'
 import { runWatchRequest } from './top-set'
 import { importWatchFile } from './watch-folder'
 
@@ -33,6 +39,8 @@ export interface McpDeps {
   generate: (file: string, presetId: number, sceneIds: number[]) => void
   /** 렌더러에 감시 폴더 불러오기처럼 알린다 (화면 새로 읽기) */
   imported: (event: ReturnType<typeof importWatchFile>) => void
+  /** [custom] 요청을 처리했다 — 화면이 감시 폴더 요청처럼 새로 읽게 (모아보기는 알리지 않는다) */
+  requestDone?: (event: WatchRequestEvent) => void
 }
 
 interface ToolResult {
@@ -145,12 +153,17 @@ async function jpegOf(path: string, maxSide: number): Promise<string> {
 }
 
 /** 요청 파일 한 장을 임시 폴더에 쓰고 감시 폴더 요청과 똑같이 돌린다 */
-async function runRequest(tmp: string, body: Args): Promise<Record<string, unknown>> {
+async function runRequest(
+  tmp: string,
+  body: Args,
+  done?: (event: WatchRequestEvent) => void
+): Promise<Record<string, unknown>> {
   mkdirSync(tmp, { recursive: true })
   const name = `${randomUUID()}.request.json`
   writeFileSync(join(tmp, name), JSON.stringify(body))
   try {
-    await runWatchRequest(tmp, name)
+    const event = await runWatchRequest(tmp, name)
+    if (done && body.action !== 'contactSheet') done({ ...event, file: 'MCP' })
     const result = join(tmp, name.replace('.request.json', '.result.json'))
     return existsSync(result)
       ? (JSON.parse(readFileSync(result, 'utf8')) as Record<string, unknown>)
@@ -184,7 +197,8 @@ const sceneBrief = (s: Scene): Record<string, unknown> => ({
   ...(s.transparent ? { transparent: true } : {}),
   ...(s.referencesOff ? { referencesOff: true } : {}),
   ...(s.img2img ? { i2i: s.img2img.mask ? 'inpaint' : 'i2i' } : {}),
-  ...(s.characters?.length ? { characters: s.characters.length } : {})
+  ...(s.characters?.length ? { characters: s.characters.length } : {}),
+  ...(s.origin ? { origin: s.origin } : {})
 })
 
 export function mcpTools(deps: McpDeps): ToolDef[] {
@@ -407,7 +421,11 @@ export function mcpTools(deps: McpDeps): ToolDef[] {
             type: 'object',
             description: '씬 JSON 전체 ({ "preset": ..., "scenes": [...] })'
           },
-          generate: { type: 'boolean', description: '바뀐 씬을 바로 뽑기 (기본 false)' }
+          generate: { type: 'boolean', description: '바뀐 씬을 바로 뽑기 (기본 false)' },
+          keepCover: {
+            type: 'boolean',
+            description: '다시 뽑아도 지금 대표 그림을 대표로 둔다 (json 맨 위 keepCover와 같다)'
+          }
         },
         required: ['json']
       },
@@ -415,7 +433,9 @@ export function mcpTools(deps: McpDeps): ToolDef[] {
         if (!args.json || typeof args.json !== 'object') return fail('json이 비었습니다')
         mkdirSync(tmp, { recursive: true })
         const name = `${randomUUID()}.json`
-        writeFileSync(join(tmp, name), JSON.stringify(args.json))
+        const json =
+          args.keepCover === true ? { ...(args.json as Args), keepCover: true } : args.json
+        writeFileSync(join(tmp, name), JSON.stringify(json))
         try {
           const event = importWatchFile(tmp, name)
           deps.imported(event)
@@ -441,7 +461,15 @@ export function mcpTools(deps: McpDeps): ToolDef[] {
         '이미 있는 씬을 지금 프롬프트 그대로 한 장씩 뽑는다 (자동 생성과 같은 길, 30장 한도·Anlas 검사). job을 돌려주니 nais_generation_status로 확인.',
       inputSchema: {
         type: 'object',
-        properties: { preset: presetArg, scenes: scenesArg, range: rangeArg },
+        properties: {
+          preset: presetArg,
+          scenes: scenesArg,
+          range: rangeArg,
+          keepCover: {
+            type: 'boolean',
+            description: '새 그림은 목록 뒤에 붙이고 지금 대표 그림을 대표로 둔다 (검열해 둔 씬)'
+          }
+        },
         required: ['preset']
       },
       run: (args) => {
@@ -452,11 +480,17 @@ export function mcpTools(deps: McpDeps): ToolDef[] {
         const scenes = pickScenes(listScenes(preset.id), args)
         if (scenes.length === 0) return fail('뽑을 씬이 없습니다')
         if (scenes.length > 30) return fail(`한 번에 30씬까지입니다 (${scenes.length}씬)`)
+        const kept = args.keepCover === true ? pinCovers(scenes.map((s) => s.id)).length : 0
         const job = startGeneration(
           preset.id,
           scenes.map((s) => s.id)
         )
-        return text({ preset: preset.name, scenes: scenes.map((s) => s.name), job })
+        return text({
+          preset: preset.name,
+          scenes: scenes.map((s) => s.name),
+          job,
+          ...(args.keepCover === true ? { keptCovers: kept } : {})
+        })
       }
     },
     {
@@ -501,9 +535,63 @@ export function mcpTools(deps: McpDeps): ToolDef[] {
       }
     },
     {
+      name: 'nais_copy_scenes',
+      description:
+        '씬을 그림째 다른 프리셋에 복사한다 (원본은 그대로, to 프리셋이 없으면 만듦). 프롬프트·인물·i2i·메모·그림 파일·검열 칠까지 옮기고 복사본에 원래 자리(origin)를 남긴다. 이름은 name 꼴 (기본 {presetShort}_{scene}, 예 한서진_N1_1_195). 같은 이름이 이미 있으면 건너뛴다.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          to: { type: 'string', description: '복사해 넣을 프리셋 이름' },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { preset: presetArg, scenes: scenesArg },
+              required: ['preset', 'scenes']
+            }
+          },
+          images: { type: 'string', enum: ['all', 'cover', 'latest'], description: '기본 all' },
+          name: {
+            type: 'string',
+            description:
+              '복사본 이름 꼴 — {preset}·{presetShort}·{scene} (기본 {presetShort}_{scene})'
+          }
+        },
+        required: ['to', 'items']
+      },
+      run: async (args) => {
+        const result = await runRequest(tmp, { ...args, action: 'copyScenes' }, deps.requestDone)
+        const rest = omit(result, ['file'])
+        return { ...text(rest), ...(result.ok === false ? { isError: true } : {}) }
+      }
+    },
+    {
+      name: 'nais_push_back',
+      description:
+        '복사본 씬의 대표 그림(검열 칠 포함)을 원래 씬 그림 목록에 넣는다. setCover(기본 true)면 원래 씬 대표로. 원래 씬의 다른 그림은 안 지움. 같은 그림을 다시 보내면 그 파일을 고쳐 쓴다. scenes를 안 주면 원래 자리가 있는 씬 전부.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          preset: { type: 'string', description: '복사본 프리셋 이름' },
+          scenes: scenesArg,
+          setCover: { type: 'boolean' }
+        },
+        required: ['preset']
+      },
+      run: async (args) => {
+        const result = await runRequest(
+          tmp,
+          { ...args, action: 'pushBackToOrigin' },
+          deps.requestDone
+        )
+        const rest = omit(result, ['file'])
+        return { ...text(rest), ...(result.ok === false ? { isError: true } : {}) }
+      }
+    },
+    {
       name: 'nais_request',
       description:
-        '감시 폴더 요청 파일과 같은 일을 바로 한다. body = 요청 JSON 그대로 (action: autoGenerate · exportTopSet · contactSheet · clearChanged · setCover · deleteScenes · renameScenes · sortScenes · fragments · autoCensor · censorModel). 결과 파일 내용을 돌려준다. autoCensor·censorModel·deleteScenes는 관리자가 시켰을 때만.',
+        '감시 폴더 요청 파일과 같은 일을 바로 한다. body = 요청 JSON 그대로 (action: autoGenerate · exportTopSet(byOrigin) · contactSheet · clearChanged · setCover · keepCover · copyScenes · pushBackToOrigin · deleteScenes · renameScenes · sortScenes · fragments · autoCensor · censorModel). 결과 파일 내용을 돌려준다. autoCensor·censorModel·deleteScenes는 관리자가 시켰을 때만.',
       inputSchema: {
         type: 'object',
         properties: { body: { type: 'object', description: '요청 JSON ({ "action": ..., ... })' } },
@@ -511,7 +599,7 @@ export function mcpTools(deps: McpDeps): ToolDef[] {
       },
       run: async (args) => {
         if (!args.body || typeof args.body !== 'object') return fail('body가 비었습니다')
-        const result = await runRequest(tmp, args.body as Args)
+        const result = await runRequest(tmp, args.body as Args, deps.requestDone)
         const rest = omit(result, ['file'])
         return { ...text(rest), ...(result.ok === false ? { isError: true } : {}) }
       }

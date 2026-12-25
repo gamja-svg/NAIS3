@@ -341,3 +341,30 @@ async function saveCopy(
   })()
   return { filePath: copy.filePath, sceneId: copy.sceneId ?? null, created: true }
 }
+
+/**
+ * [custom] 씬 복사·되돌리기 — 칠한 기록(원본 경로·마스크·자동칠 표시)을 복사한 그림 행에 옮겨 적는다.
+ * paths = 원래 그림 경로 → 복사한 그림 경로. 원본도 함께 복사했으면 원본 경로를 복사본으로 바꾼다
+ * (지우개가 복사본 쪽 원본을 쓰게). 칠한 그림이 아니면 아무것도 하지 않는다.
+ */
+export function copyCensorRecord(
+  from: { id: number; filePath: string },
+  to: { id: number; filePath: string },
+  paths: Map<string, string> = new Map()
+): boolean {
+  const db = censorDb()
+  const saved = db.prepare('SELECT * FROM custom_censor WHERE image_id = ?').get(from.id) as
+    CensorRow | undefined
+  if (!saved || saved.file_path !== from.filePath) return false
+  db.prepare(
+    `INSERT OR REPLACE INTO custom_censor (image_id, file_path, source_path, mask, auto)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(
+    to.id,
+    to.filePath,
+    paths.get(saved.source_path) ?? saved.source_path,
+    saved.mask,
+    saved.auto
+  )
+  return true
+}

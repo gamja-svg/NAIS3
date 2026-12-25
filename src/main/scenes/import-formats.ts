@@ -28,6 +28,17 @@ export interface ImportedScene {
   img2img?: SceneImg2Img | null
   /** [custom] 씬별 캐릭터 프롬프트 — 배열이면 그 인물들([]면 끄기), null이면 끄기 (칸이 없으면 그대로) */
   characters?: SceneCharacter[]
+  /**
+   * [custom] 보낸 칸만 바꾸기 — 같은 이름 씬이 있으면 빠진 칸(prompt·negativePrompt·width·height)은 지금 값 그대로.
+   * 씬 JSON 맨 위 `"mode": "patch"`면 모든 줄이 이렇다.
+   */
+  patch?: boolean
+  /** [custom] 지금 프롬프트 끝에 덧붙일 태그 (이미 있는 태그는 건너뜀). 있으면 patch로 친다 */
+  promptAppend?: string
+  /** [custom] 지금 네거티브 끝에 덧붙일 태그 (이미 있는 태그는 건너뜀). 있으면 patch로 친다 */
+  negativeAppend?: string
+  /** [custom] 다시 뽑아도 지금 대표 그림을 대표로 둔다 */
+  keepCover?: boolean
 }
 
 type Obj = Record<string, unknown>
@@ -157,6 +168,8 @@ export function parseSceneImport(raw: string): ImportedScene[] | null {
   if (!isObj(data)) return null
 
   if (Array.isArray(data.scenes)) {
+    const patchAll = data.mode === 'patch' // [custom]
+    const keepAll = data.keepCover === true // [custom]
     return data.scenes.filter(isObj).map((s) => ({
       name: str(s.name),
       // NAIS2 파일은 scenePrompt. [custom] 둘 다 없으면 메모만 바꾸는 줄 (내용은 그대로)
@@ -171,7 +184,11 @@ export function parseSceneImport(raw: string): ImportedScene[] | null {
       ...(parseImg2Img(s.img2img) !== undefined ? { img2img: parseImg2Img(s.img2img) } : {}), // [custom]
       ...(parseCharacters(s.characters) !== undefined
         ? { characters: parseCharacters(s.characters) }
-        : {}) // [custom]
+        : {}), // [custom]
+      ...((s.patch ?? patchAll) === true ? { patch: true } : {}), // [custom]
+      ...(str(s.promptAppend)?.trim() ? { promptAppend: str(s.promptAppend) } : {}), // [custom]
+      ...(str(s.negativeAppend)?.trim() ? { negativeAppend: str(s.negativeAppend) } : {}), // [custom]
+      ...((s.keepCover ?? keepAll) === true ? { keepCover: true } : {}) // [custom]
     }))
   }
 

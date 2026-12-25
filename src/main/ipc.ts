@@ -1381,6 +1381,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     generate: (file, presetId, sceneIds) =>
       broadcast('custom:mcpGenerate', { file, presetId, sceneIds }),
     // 화면만 새로 읽게 — 생성은 MCP가 따로 맡긴다 (자동 생성 스위치로 두 번 뽑지 않게)
-    imported: (event) => broadcast('custom:watchImported', { ...event, file: 'MCP', sceneIds: [] })
+    imported: (event) => broadcast('custom:watchImported', { ...event, file: 'MCP', sceneIds: [] }),
+    requestDone: (event) => broadcast('custom:watchRequestDone', event)
   })
 }

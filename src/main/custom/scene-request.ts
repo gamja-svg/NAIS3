@@ -11,6 +11,8 @@ import {
   listScenes,
   sortPresetScenesByNumber
 } from '../scenes/repo'
+import { copyScenes, pushBackToOrigin } from './scene-copy'
+import { pinCovers, setPresetKeepCover } from './keep-cover'
 
 /**
  * [custom] 요청 파일로 씬 치우기·번호 바꾸기.
@@ -23,6 +25,9 @@ import {
  *   '변경 후 미생성' 표시를 끈다 (화면의 확인과 같다). 씬을 안 적으면 프리셋 전체. 한 번도 안 뽑은 씬은 그대로.
  * - `{ "action": "setCover", "preset": "이름", "covers": { "90": "90_3", "96": "96_3.webp" } }`
  *   씬의 대표(맨 앞) 그림을 바꾼다 — 고른 그림만 즐겨찾기로 두고 그 씬의 다른 즐겨찾기는 끈다.
+ * - `{ "action": "keepCover", "preset": "이름", "enabled": true }` 프리셋 기본값 — 다시 뽑아도 대표 유지.
+ *   `enabled` 없이 `scenes`·`range`(없으면 전체)를 주면 그 씬들의 지금 대표를 바로 고정한다.
+ * - copyScenes · pushBackToOrigin — custom/scene-copy 참고.
  */
 export const HOLD_PRESET = '삭제대기'
 
@@ -67,6 +72,18 @@ export function runSceneRequest(body: Body, event: WatchRequestEvent): boolean {
     setCover(body, event)
     return true
   }
+  if (body.action === 'keepCover') {
+    keepCover(body, event)
+    return true
+  }
+  if (body.action === 'copyScenes') {
+    copyScenes(body, event)
+    return true
+  }
+  if (body.action === 'pushBackToOrigin') {
+    pushBackToOrigin(body, event)
+    return true
+  }
   return false
 }
 
@@ -78,6 +95,54 @@ function parseRange(raw: unknown): [number, number] | null {
   const lo = m[1] ? Number(m[1]) : 0
   const hi = m[2] === undefined ? lo : m[2] ? Number(m[2]) : Infinity
   return lo <= hi ? [lo, hi] : [hi, lo]
+}
+
+function keepCover(body: Body, event: WatchRequestEvent): void {
+  const preset = findPreset(body, event.errors)
+  if (!preset) return
+  if (typeof body.enabled === 'boolean') {
+    setPresetKeepCover(preset.id, body.enabled)
+    event.keepCover = { preset: preset.name, enabled: body.enabled }
+    return
+  }
+  const missing: string[] = []
+  const chosen = chooseScenes(preset.id, body, event, missing)
+  for (const name of missing) event.errors.push(t('ui.customRequestSceneNotFoundValue', name))
+  if (!chosen) return
+  const pinned = new Set(pinCovers(chosen.map((s) => s.id)))
+  event.keepCover = {
+    preset: preset.name,
+    pinned: chosen.filter((s) => pinned.has(s.id)).map((s) => s.name)
+  }
+}
+
+/** scenes 목록이나 range로 고른 씬 (둘 다 없으면 전체). range가 틀리면 null */
+function chooseScenes(
+  presetId: number,
+  body: Body,
+  event: WatchRequestEvent,
+  missing: string[] = []
+): ReturnType<typeof listScenes> | null {
+  const all = listScenes(presetId)
+  if (Array.isArray(body.scenes) && body.scenes.length > 0) {
+    const names = body.scenes
+      .filter((n): n is string | number => typeof n === 'string' || typeof n === 'number')
+      .map((n) => exact(String(n)))
+    for (const name of names) if (!all.some((s) => exact(s.name) === name)) missing.push(name)
+    return all.filter((s) => names.includes(exact(s.name)))
+  }
+  if (body.range !== undefined) {
+    const range = parseRange(body.range)
+    if (!range) {
+      event.errors.push(t('ui.customContactSheetBadRangeValue', String(body.range)))
+      return null
+    }
+    return all.filter((s) => {
+      const key = sceneNumberKey(s.name)
+      return !!key && key[0] >= range[0] && key[0] <= range[1]
+    })
+  }
+  return all
 }
 
 function clearChanged(body: Body, event: WatchRequestEvent): void {

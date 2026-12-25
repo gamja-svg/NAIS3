@@ -1010,8 +1010,36 @@ export function bindSceneEvents(): () => void {
       )
     }
     // [custom] 요청 파일로 미생성 표시를 끄거나 대표 그림을 바꿈 — 씬 목록을 새로 읽는다
-    if ((event.cleared?.scenes.length ?? 0) > 0 || (event.covers?.set.length ?? 0) > 0)
+    if (
+      (event.cleared?.scenes.length ?? 0) > 0 ||
+      (event.covers?.set.length ?? 0) > 0 ||
+      (event.keepCover?.pinned?.length ?? 0) > 0 ||
+      (event.pushedBack?.scenes.length ?? 0) > 0
+    )
       void useScenesStore.getState().load()
+    // [custom] 요청으로 씬을 복사함 — 새 프리셋이 생겼을 수 있어 프리셋 목록부터 새로 읽는다
+    if (event.copied && event.copied.scenes.length > 0) {
+      const scenes = useScenesStore.getState()
+      void scenes.loadPresets().then(() => scenes.load())
+      toast(
+        t(
+          'ui.customRequestScenesCopiedValue',
+          event.copied.to,
+          event.copied.scenes.length,
+          event.copied.imageCount
+        ),
+        'success'
+      )
+    }
+    if (event.pushedBack && event.pushedBack.scenes.length > 0)
+      toast(
+        t(
+          'ui.customRequestPushedBackValue',
+          event.pushedBack.preset,
+          event.pushedBack.scenes.length
+        ),
+        'success'
+      )
     if (event.renamed?.applied) {
       const scenes = useScenesStore.getState()
       if (event.renamed.presetId === scenes.activePresetId) void scenes.load()

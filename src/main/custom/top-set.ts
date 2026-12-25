@@ -101,7 +101,8 @@ interface TopSetFile {
 /** 받을 그림 목록 — 프리셋의 씬 순서대로, 이름이 겹치면 (2)·(3) (Windows는 대소문자를 가리지 않는다) */
 function topSetFiles(
   presetId: number,
-  format: TopSetFormat
+  format: TopSetFormat,
+  byOrigin = false
 ): { files: TopSetFile[]; noImage: number; noImageScenes: string[] } {
   const used = new Set<string>()
   const files: TopSetFile[] = []
@@ -119,7 +120,11 @@ function topSetFiles(
     // PNG도, 크게 저장된(무손실) WebP도 줄인다
     const convert = format === 'webp' && (sourceExt === '.png' || sourceExt === '.webp')
     const ext = convert ? '.webp' : sourceExt
-    const base = safeFileName(scene.name, `scene-${scene.id}`)
+    // [custom] 원래 자리 기준 — 복사본 씬은 `<원래 프리셋>/<원래 씬>`으로 (아니면 그대로 씬 이름)
+    const base =
+      byOrigin && scene.origin
+        ? `${safeFileName(scene.origin.preset, 'preset')}/${safeFileName(scene.origin.scene, `scene-${scene.id}`)}`
+        : safeFileName(scene.name, `scene-${scene.id}`)
     let name = `${base}${ext}`
     let stem = base
     for (let n = 2; used.has(name.toLowerCase()); n++) {
@@ -150,6 +155,8 @@ export interface TopSetDeps {
   trash?: (path: string) => Promise<void>
   /** 받는 형식 — 없으면 저장된 설정 */
   format?: TopSetFormat
+  /** [custom] 복사본 씬을 `<원래 프리셋>/<원래 씬>`으로 나눠 받는다 */
+  byOrigin?: boolean
 }
 
 async function trashItem(path: string): Promise<void> {
@@ -161,11 +168,11 @@ async function trashItem(path: string): Promise<void> {
 export async function exportTopSet(
   presetId: number,
   dest: string,
-  { trash = trashItem, format = getTopSetFormat() }: TopSetDeps = {}
+  { trash = trashItem, format = getTopSetFormat(), byOrigin = false }: TopSetDeps = {}
 ): Promise<TopSetResult> {
   const presetName = getPresetName(presetId)
   if (presetName == null) throw new Error(t('ui.customTopSetPresetMissing'))
-  const { files, noImage, noImageScenes } = topSetFiles(presetId, format)
+  const { files, noImage, noImageScenes } = topSetFiles(presetId, format, byOrigin)
   mkdirSync(dest, { recursive: true })
   const result: TopSetResult = {
     presetId,
@@ -186,6 +193,7 @@ export async function exportTopSet(
   for (const file of files) {
     const target = join(dest, file.name)
     try {
+      if (byOrigin) mkdirSync(dirname(target), { recursive: true })
       let memory = isMemoryPath(file.source) ? getMemoryImage(file.source) : null
       if (isMemoryPath(file.source) && !memory) throw new Error('expired')
       // 줄여서 받기 — 같은 그림은 늘 같은 바이트가 나와, 아래의 '똑같으면 건너뛰기'가 그대로 통한다
@@ -246,6 +254,8 @@ interface TopSetRequest {
   subfolders: boolean | null
   /** 이 요청만 이 형식으로 (없으면 저장된 설정) */
   format: TopSetFormat | null
+  /** [custom] 원래 자리 기준으로 나눠 받기 */
+  byOrigin: boolean
 }
 
 /** 요청 파일을 JSON 객체로 읽는다 — 읽을 수 없으면 알림 문구 */
@@ -293,7 +303,8 @@ export function parseTopSetRequest(raw: string): TopSetRequest | string {
     presets: [...new Set(names)],
     to: typeof body.to === 'string' && body.to.trim() ? body.to.trim() : null,
     subfolders: typeof body.subfolders === 'boolean' ? body.subfolders : null,
-    format: body.format === 'webp' || body.format === 'original' ? body.format : null
+    format: body.format === 'webp' || body.format === 'original' ? body.format : null,
+    byOrigin: body.byOrigin === true
   }
 }
 
@@ -423,11 +434,11 @@ export async function runWatchRequest(
           : base
       try {
         event.exports.push(
-          await exportTopSet(
-            preset.id,
-            dest,
-            request.format ? { ...deps, format: request.format } : deps
-          )
+          await exportTopSet(preset.id, dest, {
+            ...deps,
+            ...(request.format ? { format: request.format } : {}),
+            ...(request.byOrigin ? { byOrigin: true } : {})
+          })
         )
       } catch (e) {
         event.errors.push(`${preset.name}: ${e instanceof Error ? e.message : String(e)}`)

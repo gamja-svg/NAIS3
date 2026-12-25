@@ -507,6 +507,14 @@ export interface Scene {
   img2img?: SceneImg2Img
   /** [custom] 씬별 캐릭터 프롬프트 — 있으면 사이드바 캐릭터 대신 이 인물들로 보낸다 */
   characters?: SceneCharacter[]
+  /** [custom] copyScenes로 만든 복사본이면 원래 자리 (복사할 때의 프리셋·씬 이름) */
+  origin?: SceneOrigin
+}
+
+/** [custom] 복사본 씬의 원래 자리 */
+export interface SceneOrigin {
+  preset: string
+  scene: string
 }
 
 /** [custom] 씬별 캐릭터 프롬프트 한 명. x·y(0~1)가 없으면 위치는 NAI에 맡긴다 */
@@ -671,6 +679,8 @@ export interface WatchFolderEvent {
   skipped?: number
   /** `"markChanged": false`로 표시 없이 바꾼 있던 씬 수 (다시 뽑지 않음) */
   unmarked?: number
+  /** [custom] `keepCover`로 대표를 고정한 씬 수 */
+  keptCovers?: number
 }
 
 /** [custom] 대표 세트 받기 결과 — 씬마다 카드에 보이는 대표 이미지(최신 즐겨찾기, 없으면 최신) 한 장씩 */
@@ -836,6 +846,45 @@ export interface WatchRequestEvent {
     set: { scene: string; file: string }[]
     missing: string[]
   }
+  /** [custom] `"action": "copyScenes"` 요청으로 복사한 씬 */
+  copied?: {
+    to: string
+    toPresetId: number
+    /** to 프리셋을 새로 만듦 */
+    created: boolean
+    /** 복사한 그림 범위 — all · cover · latest */
+    images: 'all' | 'cover' | 'latest'
+    scenes: { from: SceneOrigin; to: string; images: number }[]
+    /** 복사한 그림 수 */
+    imageCount: number
+    /** 못 찾은 원래 씬 (`프리셋 씬`) */
+    missing: string[]
+    /** 같은 이름 씬이 이미 있어 건너뛴 복사본 이름 */
+    exists: string[]
+    /** 파일이 없어 못 옮긴 그림 수 */
+    missingFiles?: number
+  }
+  /** [custom] `"action": "pushBackToOrigin"` 요청으로 원래 씬에 넣은 대표 그림 */
+  pushedBack?: {
+    preset: string
+    scenes: {
+      scene: string
+      origin: SceneOrigin
+      file: string
+      /** 원래 씬 대표로 정함 */
+      cover: boolean
+      /** 전에 보낸 그림을 고쳐 씀 (새로 넣지 않음) */
+      updated: boolean
+    }[]
+    /** 원래 자리가 없는 씬 (복사본이 아님) */
+    noOrigin: string[]
+    /** 원래 씬을 찾을 수 없는 씬 */
+    lost: string[]
+    /** 그림이 없는 씬 */
+    noImage: string[]
+  }
+  /** [custom] `"action": "keepCover"` 요청 — 프리셋 기본값, 또는 지금 고정한 씬 */
+  keepCover?: { preset: string; enabled?: boolean; pinned?: string[] }
   /** `"action": "censorModel"` 요청으로 바꾼 딸깍 모델 파일 */
   censorModel?: string
   /** `"action": "autoCensor"` 요청으로 돌린 전체 딸깍 결과 */

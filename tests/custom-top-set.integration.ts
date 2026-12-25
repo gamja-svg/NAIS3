@@ -250,13 +250,14 @@ describe('custom: cover set request files', () => {
       presets: ['a'],
       to: 'C:\\x',
       subfolders: null,
-      format: null
+      format: null,
+      byOrigin: false
     })
     expect(
       parseTopSetRequest(
         JSON.stringify({ action: 'exportTopSet', presets: ['a', 'b', 'a'], subfolders: false })
       )
-    ).toEqual({ presets: ['a', 'b'], to: null, subfolders: false, format: null })
+    ).toEqual({ presets: ['a', 'b'], to: null, subfolders: false, format: null, byOrigin: false })
     expect(typeof parseTopSetRequest('{"preset":"a"}')).toBe('string') // action 없음
     expect(typeof parseTopSetRequest('{"action":"exportTopSet"}')).toBe('string')
     expect(typeof parseTopSetRequest('not json')).toBe('string')

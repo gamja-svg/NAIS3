@@ -8,6 +8,7 @@ import { basename, join, resolve } from 'path'
 import { promisify } from 'util'
 import { broadcast } from './ipc'
 import { t } from './i18n'
+import { stopMcpBridges } from './custom/mcp-server'
 
 // electron-updater는 CJS — ESM에서 named import가 깨질 수 있어 default에서 구조분해
 const { autoUpdater } = electronUpdater
@@ -44,10 +45,20 @@ export function setupUpdater(): void {
   autoUpdater.on('download-progress', (p) => {
     broadcast('update:status', { state: 'downloading', percent: Math.round(p.percent) })
   })
+  let downloaded = false
   autoUpdater.on('update-downloaded', () => {
+    downloaded = true
     broadcast('update:status', { state: 'downloaded' })
     // 자동 진행 — 잠깐 상태를 보여준 뒤 재시작 설치
-    setTimeout(() => autoUpdater.quitAndInstall(), 1200)
+    // [custom] Claude 앱이 띄운 MCP 다리(NAIS3.exe)가 실행 파일을 잡고 있으면 설치기가 덮어쓰지 못한다
+    setTimeout(() => {
+      stopMcpBridges()
+      autoUpdater.quitAndInstall()
+    }, 1200)
+  })
+  // [custom] 받아 둔 업데이트를 끌 때 설치하는 길도 같다
+  app.on('before-quit', () => {
+    if (downloaded) stopMcpBridges()
   })
   autoUpdater.on('error', (err) => {
     broadcast('update:status', { state: 'error', message: err?.message ?? String(err) })

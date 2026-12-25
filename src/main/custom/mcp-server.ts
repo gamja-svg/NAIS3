@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process'
 import { randomBytes, randomUUID, timingSafeEqual } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { createServer, type IncomingMessage, type Server } from 'http'
@@ -605,6 +606,30 @@ export function mcpTools(deps: McpDeps): ToolDef[] {
       }
     }
   ]
+}
+
+/**
+ * [custom] Claude 앱이 띄운 MCP 다리 프로세스를 끈다 (Windows).
+ * 다리는 설치 폴더의 NAIS3.exe를 Node로 돌리므로, 켜져 있으면 업데이트 설치기가 실행 파일을 덮어쓰지 못한다.
+ * 끈 다리는 Claude 앱을 다시 켜면 새 판으로 다시 뜬다. 실패해도 조용히 넘어간다.
+ */
+export function stopMcpBridges(): void {
+  if (process.platform !== 'win32') return
+  const script =
+    'Get-CimInstance Win32_Process | ' +
+    "Where-Object { $_.Name -eq 'NAIS3.exe' -and $_.ProcessId -ne " +
+    String(process.pid) +
+    " -and $_.CommandLine -like '*nais3-mcp-bridge*' } | " +
+    'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'
+  try {
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      timeout: 10_000,
+      windowsHide: true,
+      stdio: 'ignore'
+    })
+  } catch {
+    // 못 꺼도 업데이트는 그대로 시도한다
+  }
 }
 
 /** 접속 정보 파일 — 다리가 읽는다 */

@@ -119,7 +119,7 @@ describe('custom: censor save', () => {
     const listed = listScenes(presetId)[0]
     expect(listed).toMatchObject({
       thumbnailPath: saved.filePath, // 즐겨찾기를 물려받아 대표 이미지가 된다
-      hasFavorite: true,
+      hasFavorite: false, // [custom] 즐겨찾기는 대표와 상관없음 — 검열본이 최신이라 대표
       imageCount: 2,
       pending: true // 칠한 그림은 새로 뽑은 그림이 아니다
     })

@@ -25,9 +25,7 @@ function keys(f: ListFolder[], i: { id: number; folderId: number | null }[]): st
 
 describe('폴더 리스트 이동 로직 (폴더 섹션 상단 + 미분류 구분선)', () => {
   it('정규 순서: 폴더1(아이템) → 폴더2(아이템) → 구분선 → 미분류', () => {
-    expect(keys(folders, items)).toEqual([
-      'f-1', 'i-11', 'i-12', 'f-2', 'i-13', 'divider', 'i-10'
-    ])
+    expect(keys(folders, items)).toEqual(['f-1', 'i-11', 'i-12', 'f-2', 'i-13', 'divider', 'i-10'])
   })
 
   it('폴더가 없으면 구분선도 없다', () => {
@@ -38,7 +36,13 @@ describe('폴더 리스트 이동 로직 (폴더 섹션 상단 + 미분류 구�
     const r = moveRow(folders, items, 'i-11', 'i-13')
     expect(r.items.find((i) => i.id === 11)?.folderId).toBe(2)
     expect(keys(r.folders, canonicalize(r.folders, r.items))).toEqual([
-      'f-1', 'i-12', 'f-2', 'i-13', 'i-11', 'divider', 'i-10'
+      'f-1',
+      'i-12',
+      'f-2',
+      'i-13',
+      'i-11',
+      'divider',
+      'i-10'
     ])
   })
 
@@ -70,7 +74,13 @@ describe('폴더 리스트 이동 로직 (폴더 섹션 상단 + 미분류 구�
   it('폴더 이동 시 소속 아이템이 블록째 따라간다', () => {
     const r = moveRow(folders, items, 'f-1', 'f-2')
     expect(keys(r.folders, r.items)).toEqual([
-      'f-2', 'i-13', 'f-1', 'i-11', 'i-12', 'divider', 'i-10'
+      'f-2',
+      'i-13',
+      'f-1',
+      'i-11',
+      'i-12',
+      'divider',
+      'i-10'
     ])
   })
 
@@ -78,7 +88,13 @@ describe('폴더 리스트 이동 로직 (폴더 섹션 상단 + 미분류 구�
     const r = moveRow(folders, items, 'f-1', 'i-10')
     expect(r.folders.map((f) => f.id)).toEqual([2, 1])
     expect(keys(r.folders, r.items)).toEqual([
-      'f-2', 'i-13', 'f-1', 'i-11', 'i-12', 'divider', 'i-10'
+      'f-2',
+      'i-13',
+      'f-1',
+      'i-11',
+      'i-12',
+      'divider',
+      'i-10'
     ])
   })
 

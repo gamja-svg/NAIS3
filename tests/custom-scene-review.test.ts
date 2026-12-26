@@ -103,7 +103,7 @@ describe('custom: scene review regenerate now', () => {
     expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual(['씬 1 다시 뽑는 중'])
   })
 
-  it('does the same from the header button and says the favorite stays as the cover', async () => {
+  it('does the same from the header button and says the pinned cover stays', async () => {
     useScenesStore.setState({ reviewSceneId: 2 })
     await act(async () => root.render(h(SceneReview, { scenes })))
     const button = [...document.body.querySelectorAll('button')].find(
@@ -112,7 +112,7 @@ describe('custom: scene review regenerate now', () => {
     expect(button).toBeDefined()
     await act(async () => button?.click())
     expect(enqueued.map((e) => e.request.sceneId)).toEqual([2])
-    expect(useToastStore.getState().toasts[0].message).toContain('즐겨찾기가 대표 이미지라')
+    expect(useToastStore.getState().toasts[0].message).toContain('대표가 고정(keepCover)돼 있어')
   })
 
   it('shows the live frame while this scene is being generated and the waiting count', async () => {

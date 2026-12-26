@@ -204,7 +204,7 @@ export const KO = {
     '이 씬을 지금 바로 1장 더 뽑습니다 (G 또는 그림 더블탭). 시드 고정이어도 새 시드로 뽑습니다.',
   'ui.customReviewRegenValue': '{0} 다시 뽑는 중',
   'ui.customReviewRegenFavoriteValue':
-    '{0} 다시 뽑는 중 · 즐겨찾기가 대표 이미지라 여기 그림은 그대로입니다',
+    '{0} 다시 뽑는 중 · 대표가 고정(keepCover)돼 있어 여기 그림은 그대로입니다',
   'ui.customReviewWaitingValue': '대기 {0}장',
   'ui.customAckAllPendingValue': '일괄 확인 · 미생성 표시 모두 끄기 ({0}개)',
   'ui.customAckAllPendingTitleValue': '미생성 표시 {0}개를 모두 끌까요?',

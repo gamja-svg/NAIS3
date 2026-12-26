@@ -205,7 +205,8 @@ export const EN = {
   'ui.customReviewRegenHint':
     'Generate one more image of this scene right away (G or double-tap the picture). Uses a new seed even when the seed is locked.',
   'ui.customReviewRegenValue': 'Regenerating {0}',
-  'ui.customReviewRegenFavoriteValue': 'Regenerating {0} · its favorite stays as the cover here',
+  'ui.customReviewRegenFavoriteValue':
+    'Regenerating {0} · the cover is pinned (keepCover), so it stays here',
   'ui.customReviewWaitingValue': '{0} waiting',
   'ui.customAckAllPendingValue': 'Mark all as checked · clear every not-generated mark ({0})',
   'ui.customAckAllPendingTitleValue': 'Clear all {0} not-generated marks?',

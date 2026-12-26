@@ -168,14 +168,15 @@ describe('custom: scene img2img request', () => {
       )!
     )
     const [s101, s102] = listScenes(preset)
-    addImage(s101.id, await picture('old.webp', 64, 96), 1) // 즐겨찾기 = 대표
+    // 대표 = 고정이 없으면 가장 최근 그림 (즐겨찾기는 대표와 상관없음)
+    addImage(s101.id, await picture('old.webp', 64, 96), 1)
     addImage(s101.id, await picture('new.webp', 128, 64))
     const { request: out } = await withSceneImg2Img(request(s102.id), idle)
     expect(out.source?.strength).toBe(0.45)
     expect(out.source?.noise).toBe(0.05)
-    expect([out.width, out.height]).toEqual([64, 96])
+    expect([out.width, out.height]).toEqual([128, 64])
     const meta = await sharp(Buffer.from(out.source!.imageBase64, 'base64')).metadata()
-    expect([meta.format, meta.width, meta.height]).toEqual(['png', 64, 96])
+    expect([meta.format, meta.width, meta.height]).toEqual(['png', 128, 64])
 
     // i2i 칸이 없는 씬·이미 원본을 고른 요청은 그대로
     expect((await withSceneImg2Img(request(s101.id), idle)).request).toEqual(request(s101.id))

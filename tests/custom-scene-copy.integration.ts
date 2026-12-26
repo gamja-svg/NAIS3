@@ -9,6 +9,10 @@ import { copyName, presetShort } from '../src/main/custom/scene-copy'
 import { runWatchRequest } from '../src/main/custom/top-set'
 import { importWatchFile } from '../src/main/custom/watch-folder'
 import {
+  beforeSceneImageSave,
+  moveCoverPin,
+  pinSceneCover,
+  sceneCoverId,
   appendTags,
   createPreset,
   createScene,
@@ -243,6 +247,7 @@ describe('custom: scene copy', () => {
   it('pushes the copy cover back to the origin scene and rewrites it on a second push', async () => {
     const a = createPreset('주루마블_정아현_N1_1')
     const s = createScene(a, '31')
+    listScenes(a) // 대표 고정 표를 먼저 만든다 (옛 즐겨찾기 대표 옮기기가 이 시험에 끼지 않게)
     addImage(s, 'raw', { favorite: true })
     addImage(s, 'regen')
     await request({
@@ -254,7 +259,6 @@ describe('custom: scene copy', () => {
     // 복사본에서 검열한 그림
     const painted = addImage(copy.id, 'painted-1')
     censored(painted, imagesOf(copy.id)[1].file_path)
-    getDb().prepare('UPDATE images SET favorite = 0 WHERE scene_id = ?').run(copy.id)
 
     const first = await request({
       action: 'pushBackToOrigin',
@@ -274,7 +278,7 @@ describe('custom: scene copy', () => {
     expect(origin).toHaveLength(3)
     const placed = origin[2]
     expect(readFileSync(placed.file_path, 'utf8')).toBe('painted-1')
-    expect(origin.map((i) => i.favorite)).toEqual([0, 0, 1])
+    expect(origin.map((i) => i.favorite)).toEqual([1, 0, 0]) // 즐겨찾기는 건드리지 않는다
     expect(sceneByName('주루마블_정아현_N1_1', '31').thumbnailPath).toBe(placed.file_path)
     expect(censorStateOf(placed.file_path)).toBe('manual')
 
@@ -413,5 +417,107 @@ describe('custom: patch import', () => {
     ).toMatchObject({ added: 1, skipped: 1 })
     expect(sceneByName('패치', '2')).toMatchObject({ prompt: 'new', negativePrompt: 'lowres' })
     expect(existsSync(dir)).toBe(true)
+  })
+})
+
+describe('custom: cover = pinned image, otherwise the newest', () => {
+  const coverBody = (preset: string, scene: string): string =>
+    readFileSync(sceneByName(preset, scene).thumbnailPath, 'utf8')
+
+  it('ignores favorites and follows the newest image', () => {
+    const a = createPreset('최신')
+    const s = createScene(a, '1')
+    listScenes(a)
+    addImage(s, 'fav', { favorite: true })
+    addImage(s, 'new')
+    expect(coverBody('최신', '1')).toBe('new')
+  })
+
+  it('moves an old favorite cover to a pin once and lets the next new image replace it', () => {
+    const a = createPreset('옛판')
+    const s = createScene(a, '1')
+    addImage(s, 'fav', { favorite: true })
+    addImage(s, 'later')
+    // 표를 처음 만들 때 옛 대표(즐겨찾기)를 고정으로 옮긴다
+    expect(coverBody('옛판', '1')).toBe('fav')
+    beforeSceneImageSave({ id: s, presetId: a })
+    addImage(s, 'regen')
+    expect(coverBody('옛판', '1')).toBe('regen')
+  })
+
+  it('releases a setCover pin on the next generation but keeps a keepCover pin', async () => {
+    const a = createPreset('고정')
+    const once = createScene(a, '1')
+    const kept = createScene(a, '2')
+    listScenes(a)
+    addImage(once, 'a1')
+    addImage(once, 'a2')
+    addImage(kept, 'b1')
+    const set = await request({
+      action: 'setCover',
+      preset: '고정',
+      covers: { '1': 'img-' + (seq - 2) }
+    })
+    expect((set.covers as { set: unknown[] }).set).toHaveLength(1)
+    expect(coverBody('고정', '1')).toBe('a1')
+    expect(pinCovers([kept])).toEqual([kept])
+    for (const id of [once, kept]) beforeSceneImageSave({ id, presetId: a })
+    addImage(once, 'a3')
+    addImage(kept, 'b2')
+    expect(coverBody('고정', '1')).toBe('a3')
+    expect(coverBody('고정', '2')).toBe('b1')
+    expect(sceneByName('고정', '2').hasFavorite).toBe(true)
+    // keepCover pin:false → 최신이 대표
+    const off = await request({ action: 'keepCover', preset: '고정', pin: false, scenes: ['2'] })
+    expect(off.keepCover).toEqual({ preset: '고정', unpinned: ['2'] })
+    expect(coverBody('고정', '2')).toBe('b2')
+  })
+
+  it('moves a pin to the censored copy', () => {
+    const a = createPreset('칠')
+    const s = createScene(a, '1')
+    listScenes(a)
+    const raw = addImage(s, 'raw')
+    addImage(s, 'other')
+    pinSceneCover(s, raw.id)
+    const painted = addImage(s, 'painted')
+    moveCoverPin(raw.id, painted.id)
+    expect(sceneCoverId(s)).toBe(painted.id)
+  })
+
+  it('clears favorites and pins in several presets so the newest image is the cover', async () => {
+    const a = createPreset('주루마블_여캐플검열_1')
+    const b = createPreset('주루마블_다른_1')
+    const a1 = createScene(a, '1')
+    const a2 = createScene(a, '2')
+    const b1 = createScene(b, '5')
+    listScenes(a)
+    addImage(a1, 'x', { favorite: true })
+    addImage(a1, 'y')
+    pinSceneCover(a1, imagesOf(a1)[0].id, true)
+    addImage(a2, 'plain')
+    addImage(b1, 'f', { favorite: true })
+    const result = await request({
+      action: 'clearFavorites',
+      presets: ['주루마블_여캐플검열_1', '주루마블_다른_1']
+    })
+    expect(result.unfavorited).toEqual([
+      { preset: '주루마블_여캐플검열_1', scenes: ['1'], images: 1, unpinned: 1 },
+      { preset: '주루마블_다른_1', scenes: ['5'], images: 1, unpinned: 0 }
+    ])
+    expect(coverBody('주루마블_여캐플검열_1', '1')).toBe('y')
+    expect(getDb().prepare('SELECT COUNT(*) AS c FROM images WHERE favorite = 1').get()).toEqual({
+      c: 0
+    })
+    // 범위만
+    addImage(a2, 'fav2', { favorite: true })
+    const ranged = await request({
+      action: 'clearFavorites',
+      preset: '주루마블_여캐플검열_1',
+      range: '2'
+    })
+    expect(ranged.unfavorited).toEqual([
+      { preset: '주루마블_여캐플검열_1', scenes: ['2'], images: 1, unpinned: 0 }
+    ])
   })
 })

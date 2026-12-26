@@ -10,7 +10,9 @@ import {
   getSceneImg2Img,
   getSceneOrigin,
   listPresets,
+  pinSceneCover,
   sceneCoverByName,
+  sceneCoverId,
   setSceneImg2Img,
   setSceneOrigin
 } from '../scenes/repo'
@@ -238,12 +240,13 @@ export function copyScenes(body: Body, event: WatchRequestEvent): void {
       const all = db
         .prepare('SELECT id, file_path, favorite FROM images WHERE scene_id = ? ORDER BY id ASC')
         .all(scene.id) as ImageRow[]
+      const coverId = sceneCoverId(scene.id)
       const chosen =
         mode === 'all'
           ? all
           : mode === 'latest'
             ? all.slice(-1)
-            : [...all].sort((a, b) => b.favorite - a.favorite || b.id - a.id).slice(0, 1)
+            : all.filter((i) => i.id === coverId)
       const paths = new Map<string, string>()
       const pairs: { from: ImageRow; to: { id: number; filePath: string } }[] = []
       db.transaction(() => {
@@ -258,6 +261,12 @@ export function copyScenes(body: Body, event: WatchRequestEvent): void {
         }
         for (const { from, to: copy } of pairs)
           copyCensorRecord({ id: from.id, filePath: from.file_path }, copy, paths)
+        // 원래 씬의 대표가 최신 그림이 아니면 복사본에서도 그 그림을 대표로 (고정 종류도 그대로)
+        const pin = db
+          .prepare('SELECT sticky FROM custom_scene_cover WHERE scene_id = ?')
+          .get(scene.id) as { sticky: number } | undefined
+        const coverPair = pairs.find((p) => p.from.id === coverId)
+        if (pin && coverPair) pinSceneCover(newId, coverPair.to.id, pin.sticky === 1)
       })()
       images += pairs.length
       copied.push({
@@ -361,9 +370,13 @@ export function pushBackToOrigin(body: Body, event: WatchRequestEvent): void {
   const noOrigin: string[] = []
   const lost: string[] = []
   const noImage: string[] = []
-  const coverOf = db.prepare(
-    'SELECT id, file_path, favorite FROM images WHERE scene_id = ? ORDER BY favorite DESC, id DESC LIMIT 1'
-  )
+  const imageById = db.prepare('SELECT id, file_path, favorite FROM images WHERE id = ?')
+  const coverOf = {
+    get: (sceneId: number): ImageRow | undefined => {
+      const id = sceneCoverId(sceneId)
+      return id == null ? undefined : (imageById.get(id) as ImageRow | undefined)
+    }
+  }
   for (const row of chosen) {
     const origin = getSceneOrigin(row.id)
     if (!origin) {
@@ -415,13 +428,8 @@ export function pushBackToOrigin(body: Body, event: WatchRequestEvent): void {
     }
     db.transaction(() => {
       copyCensorRecord({ id: cover.id, filePath: cover.file_path }, placed)
-      if (setCover) {
-        db.prepare('UPDATE images SET favorite = 0 WHERE scene_id = ? AND id != ?').run(
-          target.id,
-          placed.id
-        )
-        db.prepare('UPDATE images SET favorite = 1 WHERE id = ?').run(placed.id)
-      }
+      // 대표 고정 — 원래 씬에 새 그림이 생기면 풀린다 (계속 두려면 keepCover)
+      if (setCover) pinSceneCover(target.id, placed.id)
       db.prepare(
         `INSERT OR REPLACE INTO custom_pushed_back (copy_image_id, copy_path, origin_image_id, origin_path)
          VALUES (?, ?, ?, ?)`

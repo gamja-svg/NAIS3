@@ -4,7 +4,7 @@ import type { CensorOpenResult, CensorSaveResult } from '../../shared/types'
 import { getDb } from '../db'
 import { t } from '../i18n'
 import { isUnderImagesRoot, saveGeneratedImage } from '../images/storage'
-import { getPresetName, getScene } from '../scenes/repo'
+import { getPresetName, getScene, moveCoverPin } from '../scenes/repo'
 import sharp from '../sharp'
 
 /**
@@ -338,6 +338,7 @@ async function saveCopy(
       `INSERT OR REPLACE INTO custom_censor (image_id, file_path, source_path, mask, auto)
        VALUES (?, ?, ?, ?, ?)`
     ).run(copy.id, copy.filePath, row.file_path, result.mask, auto ? 1 : 0)
+    moveCoverPin(row.id, copy.id) // [custom] 고정한 대표를 칠했으면 검열본이 대표
   })()
   return { filePath: copy.filePath, sceneId: copy.sceneId ?? null, created: true }
 }

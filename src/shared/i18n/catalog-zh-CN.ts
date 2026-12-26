@@ -201,7 +201,8 @@ export const ZH_CN = {
   'ui.customReviewRegenHint':
     '立即为此场景再生成 1 张（G 或双击图片）。即使锁定了种子也会使用新种子。',
   'ui.customReviewRegenValue': '正在重新生成 {0}',
-  'ui.customReviewRegenFavoriteValue': '正在重新生成 {0} · 收藏图仍作为此处的封面',
+  'ui.customReviewRegenFavoriteValue':
+    '正在重新生成 {0} · 封面已固定（keepCover），此处图片保持不变',
   'ui.customReviewWaitingValue': '等待 {0} 张',
   'ui.customAckAllPendingValue': '全部确认 · 清除所有未生成标记（{0} 个）',
   'ui.customAckAllPendingTitleValue': '清除全部 {0} 个未生成标记？',

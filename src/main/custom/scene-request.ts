@@ -9,10 +9,11 @@ import {
   createPreset,
   listPresets,
   listScenes,
+  pinSceneCover,
   sortPresetScenesByNumber
 } from '../scenes/repo'
 import { copyScenes, pushBackToOrigin } from './scene-copy'
-import { pinCovers, setPresetKeepCover } from './keep-cover'
+import { pinCovers, setPresetKeepCover, unpinSceneCovers } from './keep-cover'
 
 /**
  * [custom] 요청 파일로 씬 치우기·번호 바꾸기.
@@ -76,6 +77,10 @@ export function runSceneRequest(body: Body, event: WatchRequestEvent): boolean {
     keepCover(body, event)
     return true
   }
+  if (body.action === 'clearFavorites') {
+    clearFavorites(body, event)
+    return true
+  }
   if (body.action === 'copyScenes') {
     copyScenes(body, event)
     return true
@@ -109,11 +114,60 @@ function keepCover(body: Body, event: WatchRequestEvent): void {
   const chosen = chooseScenes(preset.id, body, event, missing)
   for (const name of missing) event.errors.push(t('ui.customRequestSceneNotFoundValue', name))
   if (!chosen) return
+  if (body.pin === false) {
+    const unpinned = new Set(unpinSceneCovers(chosen.map((s) => s.id)))
+    event.keepCover = {
+      preset: preset.name,
+      unpinned: chosen.filter((s) => unpinned.has(s.id)).map((s) => s.name)
+    }
+    return
+  }
   const pinned = new Set(pinCovers(chosen.map((s) => s.id)))
   event.keepCover = {
     preset: preset.name,
     pinned: chosen.filter((s) => pinned.has(s.id)).map((s) => s.name)
   }
+}
+
+/**
+ * 즐겨찾기 끄기 + 대표 고정 풀기 → 가장 최근 그림이 대표.
+ * `{ "action": "clearFavorites", "preset": "이름" | "presets": [...], "scenes": [...] | "range": "..." }`
+ * (scenes·range가 없으면 프리셋 전체). 그림·검열 칠은 그대로.
+ */
+function clearFavorites(body: Body, event: WatchRequestEvent): void {
+  const names =
+    Array.isArray(body.presets) && body.presets.length > 0
+      ? body.presets.filter((n): n is string => typeof n === 'string')
+      : [body.preset]
+  const out: NonNullable<WatchRequestEvent['unfavorited']> = []
+  const db = getDb()
+  const off = db.prepare('UPDATE images SET favorite = 0 WHERE scene_id = ? AND favorite = 1')
+  for (const name of names) {
+    const preset = findPreset({ ...body, preset: name }, event.errors)
+    if (!preset) continue
+    const missing: string[] = []
+    const chosen = chooseScenes(preset.id, body, event, missing)
+    for (const m of missing) event.errors.push(t('ui.customRequestSceneNotFoundValue', m))
+    if (!chosen) continue
+    let images = 0
+    const touched = new Set<number>()
+    db.transaction(() => {
+      for (const s of chosen) {
+        const n = off.run(s.id).changes
+        if (n > 0) touched.add(s.id)
+        images += n
+      }
+    })()
+    const unpinned = unpinSceneCovers(chosen.map((s) => s.id))
+    for (const id of unpinned) touched.add(id)
+    out.push({
+      preset: preset.name,
+      scenes: chosen.filter((s) => touched.has(s.id)).map((s) => s.name),
+      images,
+      unpinned: unpinned.length
+    })
+  }
+  event.unfavorited = out
 }
 
 /** scenes 목록이나 range로 고른 씬 (둘 다 없으면 전체). range가 틀리면 null */
@@ -202,8 +256,6 @@ function setCover(body: Body, event: WatchRequestEvent): void {
   const set: { scene: string; file: string }[] = []
   const missing: string[] = []
   const images = db.prepare('SELECT id, file_path FROM images WHERE scene_id = ?')
-  const clear = db.prepare('UPDATE images SET favorite = 0 WHERE scene_id = ? AND id != ?')
-  const pick = db.prepare('UPDATE images SET favorite = 1 WHERE id = ?')
   for (const [sceneName, fileName] of pairs) {
     const found = rows.filter((r) => exact(r.name) === exact(sceneName))
     if (found.length === 0) {
@@ -226,10 +278,8 @@ function setCover(body: Body, event: WatchRequestEvent): void {
       event.errors.push(t('ui.customRequestCoverNotFoundValue', sceneName, fileName))
       continue
     }
-    db.transaction(() => {
-      clear.run(found[0].id, image.id)
-      pick.run(image.id)
-    })()
+    // 대표 고정 — 그 씬에 새 그림이 생기면 풀린다 (계속 두려면 keepCover)
+    pinSceneCover(found[0].id, image.id)
     set.push({ scene: found[0].name, file: basename(image.file_path.replace(/\\/g, '/')) })
   }
   event.covers = { preset: preset.name, set, missing }

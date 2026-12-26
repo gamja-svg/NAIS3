@@ -12,7 +12,7 @@ import type {
 import { sceneNumberKey } from '../../shared/custom-scene-order'
 import { getDb } from '../db'
 import { isMemoryPath } from '../images/storage'
-import { listPresets, listScenes } from '../scenes/repo'
+import { listPresets, listScenes, sceneCoverId } from '../scenes/repo'
 import sharp from '../sharp'
 import { markAutoCensored } from './censor'
 import { pinCovers } from './keep-cover'
@@ -122,12 +122,17 @@ interface ImageRow {
   payload_json: string | null
 }
 
+/** 씬 그림 — 대표 맨 앞, 나머지는 최근 순 */
 function sceneImages(sceneId: number): ImageRow[] {
-  return getDb()
+  const rows = getDb()
     .prepare(
-      'SELECT id, file_path, favorite, created_at, payload_json FROM images WHERE scene_id = ? ORDER BY favorite DESC, id DESC'
+      'SELECT id, file_path, favorite, created_at, payload_json FROM images WHERE scene_id = ? ORDER BY id DESC'
     )
     .all(sceneId) as ImageRow[]
+  const cover = sceneCoverId(sceneId)
+  const at = rows.findIndex((r) => r.id === cover)
+  if (at > 0) rows.unshift(...rows.splice(at, 1))
+  return rows
 }
 
 const fileName = (p: string): string => basename(p.replace(/\\/g, '/'))

@@ -884,7 +884,17 @@ export interface WatchRequestEvent {
     noImage: string[]
   }
   /** [custom] `"action": "keepCover"` 요청 — 프리셋 기본값, 또는 지금 고정한 씬 */
-  keepCover?: { preset: string; enabled?: boolean; pinned?: string[] }
+  keepCover?: { preset: string; enabled?: boolean; pinned?: string[]; unpinned?: string[] }
+  /** [custom] `"action": "clearFavorites"` 요청 — 즐겨찾기를 끄고 대표 고정을 푼 씬 (프리셋마다) */
+  unfavorited?: {
+    preset: string
+    /** 즐겨찾기나 고정이 있어서 바뀐 씬 */
+    scenes: string[]
+    /** 즐겨찾기를 끈 그림 수 */
+    images: number
+    /** 대표 고정을 푼 씬 수 */
+    unpinned: number
+  }[]
   /** `"action": "censorModel"` 요청으로 바꾼 딸깍 모델 파일 */
   censorModel?: string
   /** `"action": "autoCensor"` 요청으로 돌린 전체 딸깍 결과 */

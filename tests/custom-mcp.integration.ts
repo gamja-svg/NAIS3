@@ -265,8 +265,8 @@ describe('custom: personal MCP', () => {
       expect(json(answers.get(3)).pushedBack).toMatchObject({
         scenes: [{ scene: '한서진_N1_1_195', cover: true, updated: false }]
       })
-      // 되돌리면서 대표로 정했으니 이미 즐겨찾기가 있다 — 새로 고정할 것은 없다
-      expect(json(answers.get(4)).keptCovers).toBe(0)
+      // 되돌리면서 정한 대표는 새 그림이 생기면 풀리는 고정 — keepCover가 계속 남는 고정으로 바꾼다
+      expect(json(answers.get(4)).keptCovers).toBe(1)
       expect(requested.map((r) => r.file)).toEqual(['MCP', 'MCP'])
       expect(listScenes(preset)[0].imageCount).toBe(2)
     }

@@ -1,6 +1,5 @@
 import { placeScenesByNumber, sortScenesByNumber } from '../../shared/custom-scene-order'
 import { setSceneNegativeOff } from '../custom/fragment-negatives'
-import { pinCovers } from '../custom/keep-cover'
 import { BrowserWindow } from 'electron'
 import { showOpenDialog, showSaveDialog } from '../dialogs'
 import { readFileSync, unlinkSync, writeFileSync } from 'fs'
@@ -150,6 +149,31 @@ function marksDb(): ReturnType<typeof getDb> {
     db.exec(
       'CREATE TABLE IF NOT EXISTS custom_scene_chars (scene_id INTEGER PRIMARY KEY, chars TEXT NOT NULL)'
     )
+    // 대표 그림 고정 — 대표는 '고정한 그림, 없으면 가장 최근 그림'이다 (즐겨찾기는 대표에 영향 없음).
+    // sticky = 0: 그 씬에 새 그림이 생기면 풀린다 (setCover·되돌리기·옛 즐겨찾기 대표).
+    // sticky = 1: 새로 뽑아도 남는다 (keepCover). 풀려면 clearFavorites나 keepCover pin:false.
+    const coverTableExisted = !!db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'custom_scene_cover'")
+      .get()
+    db.exec(
+      `CREATE TABLE IF NOT EXISTS custom_scene_cover (
+         scene_id INTEGER PRIMARY KEY,
+         image_id INTEGER NOT NULL,
+         sticky INTEGER NOT NULL DEFAULT 0
+       )`
+    )
+    if (!coverTableExisted) {
+      // 즐겨찾기로 대표를 정하던 때의 대표를 그대로 둔다 — 다음에 새 그림이 생기면 풀린다
+      db.exec(
+        `INSERT OR IGNORE INTO custom_scene_cover (scene_id, image_id, sticky)
+         SELECT s.id, f.id, 0 FROM gen_scenes s
+         JOIN images f ON f.id = (
+           SELECT id FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1
+         )
+         WHERE f.favorite = 1 AND f.id != (SELECT MAX(id) FROM images WHERE scene_id = s.id)`
+      )
+    }
+    db.exec('CREATE TABLE IF NOT EXISTS custom_preset_keep_cover (preset_id INTEGER PRIMARY KEY)')
     // 복사본 씬의 원래 자리 — copyScenes가 남긴다 (preset·scene = 복사할 때의 이름, source_id = 원래 씬 id)
     db.exec(
       `CREATE TABLE IF NOT EXISTS custom_scene_origin (
@@ -274,6 +298,15 @@ function i2iSql(table: string): string {
 }
 
 /** [custom] 씬별 캐릭터 프롬프트를 JSON 한 칸으로 읽는 SQL */
+/** [custom] 씬의 대표 그림 id — 고정한 그림(그 씬에 아직 있으면), 없으면 가장 최근 그림 */
+function coverSql(sceneId: string): string {
+  return `COALESCE(
+    (SELECT c.image_id FROM custom_scene_cover c JOIN images ci ON ci.id = c.image_id AND ci.scene_id = c.scene_id
+     WHERE c.scene_id = ${sceneId}),
+    (SELECT MAX(id) FROM images WHERE scene_id = ${sceneId})
+  )`
+}
+
 function originSql(table: string): string {
   return `(SELECT json_object('preset', preset, 'scene', scene) FROM custom_scene_origin WHERE scene_id = ${table}.id)`
 }
@@ -303,6 +336,118 @@ export function getSceneImg2Img(id: number): SceneImg2Img | null {
     .prepare('SELECT source, strength, noise, mask FROM custom_scene_i2i WHERE scene_id = ?')
     .get(id) as { source: string; strength: number; noise: number; mask: string | null } | undefined
   return r ? i2iOf(r) : null
+}
+
+// ── [custom] 대표 그림 고정 ───────────────────────────────
+
+/** 씬의 지금 대표 그림 id (그림이 없으면 null) */
+export function sceneCoverId(sceneId: number): number | null {
+  const r = marksDb()
+    .prepare(`SELECT ${coverSql('@sid')} AS id`)
+    .get({ sid: sceneId }) as {
+    id: number | null
+  }
+  return r.id ?? null
+}
+
+/** 씬 대표를 이 그림으로 고정한다. sticky면 새로 뽑아도 남는다 */
+export function pinSceneCover(sceneId: number, imageId: number, sticky = false): void {
+  marksDb()
+    .prepare(
+      `INSERT INTO custom_scene_cover (scene_id, image_id, sticky) VALUES (?, ?, ?)
+       ON CONFLICT(scene_id) DO UPDATE SET image_id = excluded.image_id, sticky = excluded.sticky`
+    )
+    .run(sceneId, imageId, sticky ? 1 : 0)
+}
+
+/** 씬 대표 고정을 푼다 → 가장 최근 그림이 대표. 고정이 있던 씬 id를 돌려준다 */
+export function unpinSceneCovers(sceneIds: number[]): number[] {
+  const db = marksDb()
+  const had = db.prepare('SELECT 1 FROM custom_scene_cover WHERE scene_id = ?')
+  const del = db.prepare('DELETE FROM custom_scene_cover WHERE scene_id = ?')
+  const out: number[] = []
+  db.transaction(() => {
+    for (const id of new Set(sceneIds)) {
+      if (!had.get(id)) continue
+      del.run(id)
+      out.push(id)
+    }
+  })()
+  return out
+}
+
+/**
+ * 다시 뽑아도 대표 유지 — 지금 대표를 sticky로 고정한다. 그림이 없는 씬은 할 일 없음.
+ * 새로 sticky가 된 씬 id를 돌려준다 (이미 sticky면 빠짐).
+ */
+export function pinCovers(sceneIds: number[]): number[] {
+  const db = marksDb()
+  const sticky = db.prepare('SELECT sticky FROM custom_scene_cover WHERE scene_id = ?')
+  const out: number[] = []
+  db.transaction(() => {
+    for (const id of new Set(sceneIds)) {
+      const cover = sceneCoverId(id)
+      if (cover == null) continue
+      const row = sticky.get(id) as { sticky: number } | undefined
+      if (row?.sticky === 1 && cover === sceneCoverIdPinned(id)) continue
+      pinSceneCover(id, cover, true)
+      out.push(id)
+    }
+  })()
+  return out
+}
+
+function sceneCoverIdPinned(sceneId: number): number | null {
+  const r = marksDb()
+    .prepare(
+      `SELECT c.image_id AS id FROM custom_scene_cover c JOIN images i ON i.id = c.image_id AND i.scene_id = c.scene_id
+       WHERE c.scene_id = ?`
+    )
+    .get(sceneId) as { id: number } | undefined
+  return r?.id ?? null
+}
+
+/** 고정한 그림을 다른 그림으로 옮긴다 (검열본을 만들면 원본 대신 검열본이 대표로) */
+export function moveCoverPin(fromImageId: number, toImageId: number): void {
+  marksDb()
+    .prepare('UPDATE custom_scene_cover SET image_id = ? WHERE image_id = ?')
+    .run(toImageId, fromImageId)
+}
+
+/** 이 프리셋은 다시 뽑아도 대표를 유지한다 */
+export function isPresetKeepCover(presetId: number): boolean {
+  return (
+    marksDb()
+      .prepare('SELECT 1 FROM custom_preset_keep_cover WHERE preset_id = ?')
+      .get(presetId) !== undefined
+  )
+}
+
+/** 프리셋 기본값을 켜고 끈다. 지운 프리셋의 줄은 함께 치운다 */
+export function setPresetKeepCover(presetId: number, on: boolean): void {
+  const db = marksDb()
+  db.prepare(
+    'DELETE FROM custom_preset_keep_cover WHERE preset_id NOT IN (SELECT id FROM scene_presets)'
+  ).run()
+  if (on)
+    db.prepare('INSERT OR IGNORE INTO custom_preset_keep_cover (preset_id) VALUES (?)').run(
+      presetId
+    )
+  else db.prepare('DELETE FROM custom_preset_keep_cover WHERE preset_id = ?').run(presetId)
+}
+
+/**
+ * 씬에 새로 뽑은 그림을 저장하기 직전 — 프리셋 기본값이 켜져 있으면 지금 대표를 sticky로 고정하고,
+ * 아니면 sticky가 아닌 고정을 풀어 새 그림이 대표가 되게 한다.
+ */
+export function beforeSceneImageSave(scene: { id: number; presetId: number }): void {
+  if (isPresetKeepCover(scene.presetId)) {
+    pinCovers([scene.id])
+    return
+  }
+  marksDb()
+    .prepare('DELETE FROM custom_scene_cover WHERE scene_id = ? AND sticky = 0')
+    .run(scene.id)
 }
 
 /** [custom] 복사본 씬에 원래 자리를 남긴다 */
@@ -417,11 +562,10 @@ export function sceneCoverByName(
       .all(presetId) as { id: number; name: string }[]
   ).find((s) => s.name.normalize('NFC').trim() === want)
   if (!scene) return null
+  marksDb()
   const cover = db
-    .prepare(
-      'SELECT file_path FROM images WHERE scene_id = ? ORDER BY favorite DESC, id DESC LIMIT 1'
-    )
-    .get(scene.id) as { file_path: string } | undefined
+    .prepare(`SELECT file_path FROM images WHERE id = ${coverSql('@sid')}`)
+    .get({ sid: scene.id }) as { file_path: string } | undefined
   return { sceneId: scene.id, file: cover?.file_path ?? null }
 }
 
@@ -473,6 +617,7 @@ sceneEvents.on('deleted', (ids: number[]) => {
   db.prepare(`DELETE FROM custom_scene_chars WHERE scene_id IN (${list})`).run(...ids)
   db.prepare(`DELETE FROM custom_scene_marks WHERE scene_id IN (${list})`).run(...ids)
   db.prepare(`DELETE FROM custom_scene_origin WHERE scene_id IN (${list})`).run(...ids)
+  db.prepare(`DELETE FROM custom_scene_cover WHERE scene_id IN (${list})`).run(...ids)
 })
 
 /** '변경 후 미생성' 표시를 수동으로 끈다. 다음 내용 변경 때 다시 켜진다. */
@@ -578,11 +723,10 @@ export function listScenes(presetId: number): Scene[] {
               cover.created_at AS thumb_created_at,
               length(cover.thumbnail) AS thumb_size,
               cover.file_path AS thumb_path,
-              COALESCE(cover.favorite, 0) AS has_favorite
+              (EXISTS (SELECT 1 FROM custom_scene_cover WHERE scene_id = s.id AND sticky = 1)
+               OR EXISTS (SELECT 1 FROM custom_preset_keep_cover WHERE preset_id = s.preset_id)) AS has_favorite
        FROM gen_scenes s
-       LEFT JOIN images cover ON cover.id = (
-         SELECT id FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1
-       )
+       LEFT JOIN images cover ON cover.id = ${coverSql('s.id')}
        WHERE s.preset_id = ? ORDER BY s.sort_order, s.id`
     )
     .all(presetId) as (Row & {

@@ -111,7 +111,7 @@ describe('listScenes cover lookup', () => {
                 (SELECT id FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1) AS thumb_id,
                 (SELECT created_at FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1) AS thumb_created_at,
                 (SELECT file_path FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1) AS thumb_path,
-                EXISTS(SELECT 1 FROM images WHERE scene_id = s.id AND favorite = 1) AS has_favorite
+                0 AS has_favorite
          FROM gen_scenes s WHERE s.preset_id = ? ORDER BY s.sort_order, s.id`
       )
       .all(1) as {
@@ -147,7 +147,8 @@ describe('listScenes cover lookup', () => {
     )
     // Spot-check the expectations themselves, not only parity with the old query.
     expect(scenes[1]).toMatchObject({ thumbnailPath: '/s2/3.png', hasFavorite: false })
-    expect(scenes[2]).toMatchObject({ thumbnailPath: '/s3/6.png', hasFavorite: true })
+    // [custom] 즐겨찾기로 정하던 대표는 처음 열 때 한 번 고정으로 옮겨진다 (새 그림이 생기면 풀리는 고정 → hasFavorite false)
+    expect(scenes[2]).toMatchObject({ thumbnailPath: '/s3/6.png', hasFavorite: false })
     expect(scenes[3]).toMatchObject({ thumbnailUrl: '', thumbnailPath: '/s4/8.png', imageCount: 1 })
   })
 
